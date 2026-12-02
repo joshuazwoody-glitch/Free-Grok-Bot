@@ -20,7 +20,7 @@ import { desSelfTest } from './lib/des.js';
 import { configApi } from './routes-config.js';
 import { startIdleWatcher } from './idle.js';
 import { startMemoryConsolidation } from './agent/memory.js';
-import { standardApiBodyLimit } from './lib/request-body-limits.js';
+import { standardApiBodyLimit, voiceUploadBodyLimit } from './lib/request-body-limits.js';
 
 if (!desSelfTest()) throw new Error('DES self-test failed');
 initSubagents();
@@ -30,7 +30,7 @@ const app = new Hono();
 // Bound request streams before CSRF or route handlers inspect/parse their bodies.
 // Voice dictation is mounted with its own larger, explicit upload allowance.
 app.use('/api/*', async (c, next) => {
-  if (c.req.path === '/api/voice/stt') return next();
+  if (c.req.path === '/api/voice/stt') return voiceUploadBodyLimit(c, next);
   return standardApiBodyLimit(c, next);
 });
 // Cookie auth: reject cross-origin form/text POSTs (JSON requests already need a CORS preflight, which we never allow).

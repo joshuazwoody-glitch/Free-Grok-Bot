@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { assertBotComputerCapacity, reserveBotComputerSlot } from './computer-capacity.js';
 
 test('allows provisioning below the configured per-user cap', () => {
@@ -19,9 +22,13 @@ test('rejects invalid capacity counts and limits', () => {
   assert.throws(() => assertBotComputerCapacity(0, 0), /Invalid Bot computer limit/);
 });
 
-function makeDb() {
-  const db = new Database(':memory:');
-  db.exec(`
+function makeDbs() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-computer-reservation-'));
+  const file = path.join(dir, 'state.sqlite');
+  const first = new Database(file);
+  const second = new Database(file);
+  first.pragma('journal_mode = WAL');
+  first.exec(`
     CREATE TABLE bot_computers (
       bot_id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -35,28 +42,27 @@ function makeDb() {
       ('bot-b','user-a','absent',0),
       ('bot-c','user-b','absent',0);
   `);
-  return db;
+  return { first, second, close: () => { first.close(); second.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
-test('only one independent caller can claim a Bot provisioning slot', () => {
-  const db = makeDb();
-  assert.deepEqual(reserveBotComputerSlot(db as any, 'user-a', 'bot-a', 2), { kind: 'reserved' });
-  // This second call represents a separate server process: no in-memory lock is shared.
-  assert.deepEqual(reserveBotComputerSlot(db as any, 'user-a', 'bot-a', 2), { kind: 'busy' });
-  db.close();
+test('separate SQLite connections cannot claim the same Bot provisioning slot twice', () => {
+  const { first, second, close } = makeDbs();
+  assert.deepEqual(reserveBotComputerSlot(first as any, 'user-a', 'bot-a', 2), { kind: 'reserved' });
+  assert.deepEqual(reserveBotComputerSlot(second as any, 'user-a', 'bot-a', 2), { kind: 'busy' });
+  close();
 });
 
 test('an existing provider computer is returned rather than provisioned again', () => {
-  const db = makeDb();
-  db.prepare("UPDATE bot_computers SET orgo_id='pc-a', status='running' WHERE bot_id='bot-a'").run();
-  assert.deepEqual(reserveBotComputerSlot(db as any, 'user-a', 'bot-a', 1), { kind: 'existing', orgoId: 'pc-a' });
-  db.close();
+  const { first, second, close } = makeDbs();
+  first.prepare("UPDATE bot_computers SET orgo_id='pc-a', status='running' WHERE bot_id='bot-a'").run();
+  assert.deepEqual(reserveBotComputerSlot(second as any, 'user-a', 'bot-a', 1), { kind: 'existing', orgoId: 'pc-a' });
+  close();
 });
 
-test('IMMEDIATE reservation enforces the per-user cap across independent callers', () => {
-  const db = makeDb();
-  assert.deepEqual(reserveBotComputerSlot(db as any, 'user-a', 'bot-a', 1), { kind: 'reserved' });
-  assert.throws(() => reserveBotComputerSlot(db as any, 'user-a', 'bot-b', 1), (e) => String(e).includes('limit reached'));
-  assert.deepEqual(reserveBotComputerSlot(db as any, 'user-b', 'bot-c', 1), { kind: 'reserved' });
-  db.close();
+test('IMMEDIATE reservations enforce the per-user cap across separate SQLite connections', () => {
+  const { first, second, close } = makeDbs();
+  assert.deepEqual(reserveBotComputerSlot(first as any, 'user-a', 'bot-a', 1), { kind: 'reserved' });
+  assert.throws(() => reserveBotComputerSlot(second as any, 'user-a', 'bot-b', 1), (e) => String(e).includes('limit reached'));
+  assert.deepEqual(reserveBotComputerSlot(second as any, 'user-b', 'bot-c', 1), { kind: 'reserved' });
+  close();
 });

@@ -3,6 +3,11 @@ import { sha256 } from '../lib/ids.js';
 export const MAX_APPROVAL_BATCH_ACTIONS = 25;
 export const MAX_APPROVAL_DETAIL_CHARS = 16_000;
 
+export type ApprovalDecision = 'allow' | 'always' | 'deny';
+export function isApprovalDecision(value: unknown): value is ApprovalDecision {
+  return value === 'allow' || value === 'always' || value === 'deny';
+}
+
 export type ApprovalBatchResult =
   | { valid: true; slugs: string[] }
   | { valid: false; reason: string };

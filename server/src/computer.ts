@@ -323,16 +323,16 @@ export function suspendComputer(userId: string, reason = 'manual'): Promise<void
 
 /** Refresh status from Orgo (cheap; used when the UI opens). */
 export async function refreshComputer(userId: string): Promise<ComputerState> {
-  const r = rowFor(userId);
-  if (r.orgo_id) {
+  const rows = db.prepare('SELECT bot_id, orgo_id, status FROM bot_computers WHERE user_id=? AND orgo_id IS NOT NULL').all(userId) as any[];
+  for (const row of rows) {
     try {
-      const c = await orgo.getComputer(r.orgo_id);
-      const s = mapStatus(c.asleep ? 'suspended' : c.status);
-      if (s !== r.status) setStatus(userId, s);
+      const c = await orgo.getComputer(row.orgo_id);
+      const status = mapStatus(c.asleep ? 'suspended' : c.status);
+      if (status !== row.status) setBotStatus(userId, row.bot_id, status);
     } catch (e: any) {
       if (e instanceof OrgoError && e.status === 404) {
-        db.prepare("UPDATE computers SET orgo_id=NULL, status='absent' WHERE user_id=?").run(userId);
-        db.prepare('DELETE FROM screens WHERE user_id=?').run(userId);
+        db.prepare("UPDATE bot_computers SET orgo_id=NULL, status='absent', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?")
+          .run(now(), row.bot_id, userId);
       }
     }
   }

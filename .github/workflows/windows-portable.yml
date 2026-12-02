@@ -65,7 +65,7 @@ jobs:
           $stop = Get-Content stop.bat -Raw
           if ($stop -notmatch 'stop-windows.ps1') { throw 'stop.bat must invoke the stop helper' }
           $stopScript = Get-Content scripts/stop-windows.ps1 -Raw
-          if ($stopScript -notmatch 'Stop-Process' -or $stopScript -notmatch 'server[\\/]dist[\\/]index') { throw 'stop helper must validate and stop only the app server' }
+          if ($stopScript -notmatch 'Stop-Process' -or -not $stopScript.Contains('server[\\/]dist[\\/]index')) { throw 'stop helper must validate and stop only the app server' }
           if ($installer -match 'XAI_API_KEY\s*=\s*[^\s#]') { throw 'Do not embed API credentials in installer.bat' }
       - name: Create portable source ZIP
         shell: pwsh

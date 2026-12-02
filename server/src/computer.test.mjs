@@ -29,6 +29,7 @@ function mockProvider(t, { createComputer, deleteComputer } = {}) {
     name,
     status: 'running',
   })));
+  t.mock.method(orgo, 'getComputer', async (id) => ({ id, name: id, status: 'running' }));
   t.mock.method(orgo, 'bash', async () => ({ success: true, output: 'ok', exit_code: 0 }));
   t.mock.method(orgo, 'getComputer', async (id) => ({ id, name: 'test-computer', status: 'running' }));
   if (deleteComputer) t.mock.method(orgo, 'deleteComputer', deleteComputer);

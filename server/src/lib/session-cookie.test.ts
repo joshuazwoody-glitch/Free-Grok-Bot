@@ -12,9 +12,9 @@ test('decodes valid values and ignores malformed percent encoding', () => {
   assert.equal(readCookieValue('teammates_session=%E0%A4%A', 'teammates_session'), undefined);
 });
 
-test('uses current cookie before legacy and falls back when current is malformed', () => {
+test('uses current cookie before legacy and rejects malformed current cookies', () => {
   assert.equal(readSessionCookie('grokbot_session=legacy; teammates_session=current', 'teammates_session', 'grokbot_session'), 'current');
-  assert.equal(readSessionCookie('teammates_session=%E0%A4%A; grokbot_session=legacy', 'teammates_session', 'grokbot_session'), 'legacy');
+  assert.equal(readSessionCookie('teammates_session=%E0%A4%A; grokbot_session=legacy', 'teammates_session', 'grokbot_session'), undefined);
 });
 
 test('does not treat absent headers or cookies as authenticated values', () => {

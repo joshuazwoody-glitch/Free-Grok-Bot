@@ -221,7 +221,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState): Promise<boolean> {
         const card = appendRow(botId, 'card', {
           type: 'card', card: 'approval', approvalId,
           title: `Allow ${getBotRow(botId).name} to ${pol.title.split(': ')[1] ?? pol.title}?`,
-          detail, tool: pol.key, toolkit: pol.toolkit, toolkitName: tk?.name, logo: tk?.logo, args, status: 'pending',
+          detail, tool: pol.key, toolkit: pol.toolkit, toolkitName: tk?.name, logo: tk?.logo, status: 'pending',
         });
         db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at,actions_json,args_hash) VALUES (?,?,?,?,?,?,?,?,?)')
           .run(approvalId, botId, card.seq, c.call_id, pol.key, 'pending', now(), JSON.stringify(actionSlugs), approvalArgsHash(c.arguments));

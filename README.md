@@ -24,6 +24,74 @@ Give a Bot a job, connect the apps it needs, and follow its work in chat. Each B
 
 Orgo Teammates is a self-hosted runtime for these AI teammates that you can run and modify yourself. You bring your own API keys; conversations, settings, and agent state live in a local SQLite database.
 
+## Product vision and planning board
+
+> **Status: planning only. Do not begin implementation, refactoring, dependency changes, or UI changes until the project owner explicitly says to start building.** This section is the shared thought board for the owner and the other AI bots reviewing this repository.
+
+### Goal
+
+Evolve this project into a polished, Grok-inspired personal AI teammate platform that combines the strongest ideas from autonomous agents, coding assistants, computer-use agents, proactive assistants, and open agent ecosystems. It should feel like one coherent product, not a collection of disconnected demos.
+
+The product should support **both local and cloud operation**, with a clear way to switch modes. Aim for a straightforward, one-click Windows installation first, while keeping the architecture portable to macOS and Linux where practical.
+
+### Built-in skills, libraries, and connectors
+
+A major requirement is a rich, built-in ecosystem inspired by the skills, libraries, tools, and connectors available across products such as Claude and other agent platforms:
+
+- **Built-in skill library:** ship with a curated library of useful skills and reusable workflows for research, coding, file work, planning, browser tasks, productivity, and agent coordination.
+- **Extensible skills:** support user-created/imported skills, reusable skill folders, clear instructions and metadata, versioning, and safe enable/disable controls.
+- **Built-in connector catalog:** provide a unified place to discover and configure integrations for common apps and services (for example Google services, email, calendars, documents, storage, GitHub, and communication tools).
+- **Tool and library ecosystem:** support standard tool interfaces and, where appropriate, MCP-compatible servers or adapters so the platform can connect to a broad ecosystem instead of hard-coding every integration.
+- **Consistent setup:** make integrations easy to enable and authenticate from the app. Explain clearly when a provider account, API key, OAuth sign-in, or separate service is still required. "Built in" means the catalog, management experience, and integration support are part of the product; it does not mean third-party services become free or need no authorization.
+- **Permissions and approvals:** show what each skill or connector can access, use least-privilege permissions, and require confirmation for consequential actions such as sending, deleting, publishing, purchasing, or changing external data.
+
+### Core product capabilities to plan
+
+1. **AI teammate team:** multiple named agents with roles, personalities, instructions, memory, shared projects, group chats, delegation, and visible task ownership.
+2. **Autonomous task execution:** multi-step planning and execution, progress updates, resumable tasks, retries, checkpoints, and clear reports of what succeeded or failed.
+3. **Coding workspace:** inspect and edit project files, explain code, run tests, use terminals in controlled environments, and collaborate on GitHub repositories with reviewable changes.
+4. **Computer and browser use:** local-computer and cloud-computer options, visible sessions, file handling, browser automation, and user takeover when needed.
+5. **Model/provider hub:** support multiple model providers and local models, per-task model selection, capability-aware routing, usage visibility, and graceful fallback when a provider is unavailable or a quota is reached.
+6. **Memory and knowledge:** user-controlled long-term memory, project knowledge, searchable conversation history, and file/library references with clear controls.
+7. **Proactive assistant:** scheduled tasks, reminders, event-triggered workflows, background jobs, and concise status/check-in messages.
+8. **Voice and multimodal:** voice conversations and suitable image/file inputs, with tasks handed to the same agent runtime.
+9. **Unified integrations:** one connector and skill management area shared by all agents, with per-agent access controls.
+10. **Product experience:** a cohesive Grok-inspired visual identity, responsive chat and workspace UI, task/activity views, settings, model status, and clear local/cloud mode indicators.
+11. **Install, update, and recovery:** guided setup, dependency checks, secure configuration, one-click updates, version display, backups, and a way to preserve chats/settings when updating.
+
+### Local and cloud principles
+
+- Local mode should make the best practical use of the user's own computer and locally available models/services.
+- Cloud mode should support remote execution and persistent work when the user's computer is off, subject to configured providers and costs.
+- Switching modes must be understandable and should not silently move private files, credentials, or conversation data between environments.
+- Explain which capabilities require cloud services, which can run locally, and what costs or resource requirements apply.
+
+### Security and reliability requirements
+
+- Never put API keys, passwords, OAuth tokens, or private user data in this README, source control, logs, or agent task notes.
+- Store secrets in secure configuration; keep server-side credentials out of the browser.
+- Make permissions visible, isolate agent workspaces where practical, and provide approval gates for risky external actions.
+- Include cancellation, timeouts, retries with limits, error reporting, and recovery from interrupted tasks.
+- Treat skills, imported instructions, connector output, and web content as untrusted input; do not let them override platform security rules.
+
+### Instructions for AI bots reviewing this repository
+
+For now, **review and report only**. Do not edit code, install packages, change dependencies, create migrations, or push implementation changes.
+
+Each reviewing bot should:
+- Inspect the existing architecture and identify what already exists versus what is missing.
+- Map current skills, tools, connectors, model providers, local/cloud execution, computer use, memory, scheduling, installation, and update behavior to the vision above.
+- Identify reusable open-source libraries and standards, checking licenses, maintenance, platform support, security, and whether they can be embedded or integrated cleanly.
+- Flag duplicate systems, architectural conflicts, major risks, costs, and features that depend on external accounts or paid services.
+- Return a prioritized proposal with dependencies, acceptance criteria, and questions that need the owner's decision.
+- Avoid claiming a feature works unless it has been tested and the test evidence is stated.
+
+### Decisions still open
+
+The owner has not yet approved a final feature scope, architecture, provider list, local/cloud design, permission model, or implementation plan. Treat every item above as a product goal to evaluate, not authorization to start building. The next phase is to compare the bots' repository reviews, settle the decisions, and create a complete implementation checklist. Only then will implementation begin.
+
+---
+
 ## What you can do
 
 - **Give every Bot a role.** Set its instructions, appearance, thinking effort, skills, and memories. Make one your primary point of contact.

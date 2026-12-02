@@ -6,12 +6,15 @@ import { Icon } from './Icon';
 import { Menu } from './Menu';
 import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
 import { useDictation } from '../voice/dictation';
+import { createDraftStore } from '../lib/drafts';
 
 const MAX_H = 200;
-const drafts = new Map<string, string>();
+const drafts = createDraftStore();
 
 export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
-  const [text, setText] = useState(() => drafts.get(bot.id) ?? '');
+  const [text, setText] = useState(() => drafts.get(bot.id));
+  const activeBotId = useRef(bot.id);
+  activeBotId.current = bot.id;
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
@@ -19,8 +22,7 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
   const setModal = useStore((s) => s.setModal);
 
   // Per-bot drafts.
-  useEffect(() => { setText(drafts.get(bot.id) ?? ''); setError(null); ref.current?.focus(); }, [bot.id]);
-  useEffect(() => { drafts.set(bot.id, text); }, [bot.id, text]);
+  useLayoutEffect(() => { setText(drafts.get(bot.id)); setError(null); ref.current?.focus(); }, [bot.id]);
 
   // Auto-grow.
   useLayoutEffect(() => {
@@ -42,15 +44,16 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
     const t = text.trim();
     if (!t || sending) return;
     setSending(true); setError(null);
+    const sendingBotId = bot.id;
     try {
-      await api.send(bot.id, t);
-      setText('');
-      drafts.delete(bot.id);
+      await api.send(sendingBotId, t);
+      drafts.delete(sendingBotId);
+      if (activeBotId.current === sendingBotId) setText('');
     } catch (e) {
-      setError((e as Error).message || 'Message failed to send');
+      if (activeBotId.current === sendingBotId) setError((e as Error).message || 'Message failed to send');
     } finally {
       setSending(false);
-      ref.current?.focus();
+      if (activeBotId.current === sendingBotId) ref.current?.focus();
     }
   };
 
@@ -60,15 +63,23 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
   // Dictation: insert the transcript at the cursor.
   const insertText = (t: string) => {
     const el = ref.current;
-    setText((cur) => {
-      const start = el && document.activeElement === el ? el.selectionStart : cur.length;
-      const end = el && document.activeElement === el ? el.selectionEnd : cur.length;
-      const before = cur.slice(0, start);
-      const after = cur.slice(end);
-      const pre = before && !/\s$/.test(before) ? ' ' : '';
-      const post = after && !/^\s/.test(after) ? ' ' : '';
-      requestAnimationFrame(() => { if (el) { const pos = before.length + pre.length + t.length; el.focus(); el.setSelectionRange(pos, pos); } });
-      return before + pre + t + post + after;
+    const isActiveBot = activeBotId.current === bot.id;
+    const current = isActiveBot ? text : drafts.get(bot.id);
+    const start = isActiveBot && el && document.activeElement === el ? el.selectionStart : current.length;
+    const end = isActiveBot && el && document.activeElement === el ? el.selectionEnd : current.length;
+    const before = current.slice(0, start);
+    const after = current.slice(end);
+    const pre = before && !/\s$/.test(before) ? ' ' : '';
+    const post = after && !/^\s/.test(after) ? ' ' : '';
+    const next = before + pre + t + post + after;
+    drafts.set(bot.id, next);
+    if (isActiveBot) setText(next);
+    requestAnimationFrame(() => {
+      if (el && activeBotId.current === bot.id) {
+        const pos = before.length + pre.length + t.length;
+        el.focus();
+        el.setSelectionRange(pos, pos);
+      }
     });
   };
   const dictation = useDictation(insertText, setError, bot.voiceLanguage);
@@ -103,7 +114,7 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
             rows={1}
             value={text}
             placeholder={`Message ${displayName(bot)}`}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => { setText(e.target.value); drafts.set(bot.id, e.target.value); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
             }}

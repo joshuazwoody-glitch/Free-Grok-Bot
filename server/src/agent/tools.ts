@@ -12,7 +12,7 @@ import { createSubagent, deleteSubagent, listSubagents } from './subagents.js';
 import { createRoom, postToRoom } from './rooms.js';
 import type { ActivityKind } from '../types.js';
 import { Cron } from 'croner';
-import { nativeToolDefaultMode } from './native-policy.js';
+import { nativeToolDecision } from './native-policy.js';
 
 export interface ToolCtx {
   userId: string;
@@ -484,11 +484,8 @@ export function policyFor(userId: string, toolName: string, args: any): { decisi
     // Native tools use the same per-user policy store as Composio actions.
     // Read-only tools are quiet by default; every other native tool asks first.
     const saved = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, toolName) as any;
-    const mode = saved?.mode ?? nativeToolDefaultMode(toolName);
     const title = humanizeSlug(toolName);
-    if (mode === 'blocked') return { decision: 'block', key: toolName, title };
-    if (mode === 'needs_approval') return { decision: 'ask', key: toolName, title };
-    return { decision: 'allow', key: toolName, title };
+    return { decision: nativeToolDecision(toolName, saved?.mode), key: toolName, title };
   }
   if (DISCOVERY_META_TOOLS.has(toolName)) return { decision: 'allow', key: toolName, title: toolName };
   let slugs = innerToolSlugs(toolName, args);

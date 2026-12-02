@@ -9,7 +9,7 @@ import { BOX_ROOT, chromeProfilePattern, botComputerState, computerState, ensure
 import { orgo } from './orgo.js';
 import { runInBotQueue } from './agent/loop.js';
 import { consolidateBot, historySize, maybeCompact, memoryConfig } from './agent/memory.js';
-import { idleConfig, viewerCount } from './idle.js';
+import { idleConfig, viewerCountForUser } from './idle.js';
 import { loadHistory } from './store.js';
 import type { LibraryFile, Memory, Skill } from './types.js';
 
@@ -208,7 +208,7 @@ configApi.get('/computer/details', (c) => {
   return c.json({
     computer: computerState(userId),
     computers: computers.map((item) => ({ botId: item.bot_id, orgoId: item.orgo_id, status: item.status, error: item.error, updatedAt: item.updated_at })),
-    hibernation: { idleMinutes: idleConfig.idleMin, viewers: viewerCount(userId), dryRun: idleConfig.dryRun },
+    hibernation: { idleMinutes: idleConfig.idleMin, viewers: viewerCountForUser(userId), dryRun: idleConfig.dryRun },
   });
 });
 

@@ -15,3 +15,12 @@ export function readCookieValue(header: string | undefined, name: string): strin
     return undefined;
   }
 }
+
+/** Prefer the current cookie; use the legacy name only when the current value is absent or malformed. */
+export function readSessionCookie(
+  header: string | undefined,
+  currentName: string,
+  legacyName: string,
+): string | undefined {
+  return readCookieValue(header, currentName) ?? readCookieValue(header, legacyName);
+}

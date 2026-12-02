@@ -50,25 +50,45 @@ export function interrupt(botId: string) {
 
 /** Stop accepting work, cancel queued turns, abort the active turn, and drain the queue. */
 export async function stopBotAndWait(botId: string, beforeDrain?: () => Promise<void>): Promise<void> {
-  await botQueue.stopAndDrain(botId, async () => {
-    aborts.get(botId)?.abort();
-    await beforeDrain?.();
-  });
+  let cleanupError: unknown;
+  try {
+    await botQueue.stopAndDrain(botId, async () => {
+      aborts.get(botId)?.abort();
+      await beforeDrain?.();
+    });
+  } catch (error) {
+    // stopAndDrain has still waited for active work before reporting cleanup failure.
+    cleanupError = error;
+  }
+
   const bot = getBotRow(botId);
-  if (!bot) return;
+  if (!bot) {
+    if (cleanupError) throw cleanupError;
+    return;
+  }
   const pending = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as any;
   if (pending) {
     try {
       const state = JSON.parse(pending.state) as PendingState;
       const ctx: ToolCtx = { userId: bot.user_id, botId, enqueueBotMessage, depth: state.depth ?? 0 };
       await finishPending(ctx, state, 'stopped');
-    } catch (e) {
-      // Invalid persisted turn state must never be resumed after a stop.
-      console.warn('[agent] discarded invalid pending turn during stop', botId, e);
+    } catch (error) {
+      // Invalid state must never be resumed. Expire any remaining cards and remove the pending turn.
+      console.warn('[agent] discarded invalid pending turn during stop', botId, error);
+      const cards = db.prepare("SELECT row_seq FROM approvals WHERE bot_id=? AND status='pending'").all(botId) as { row_seq: number }[];
+      db.prepare("UPDATE approvals SET status='expired', resolved_at=? WHERE bot_id=? AND status='pending'").run(now(), botId);
+      for (const item of cards) {
+        const card = getRow(botId, item.row_seq);
+        if (card?.body.type === 'card' && card.body.card === 'approval') {
+          updateRow(botId, item.row_seq, { ...card.body, status: 'expired' });
+        }
+      }
       db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
+      cleanupError ??= error;
     }
   }
   setLive(botId, { isRunning: false, activity: null, awaiting: null, startedAt: null });
+  if (cleanupError) throw cleanupError;
 }
 
 /** Re-enable a Bot after a completed fresh-conversation operation. */

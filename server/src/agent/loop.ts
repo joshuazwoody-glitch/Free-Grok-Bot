@@ -15,6 +15,8 @@ import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalD
 
 const xai = new OpenAI({ apiKey: env.xaiKey || 'not-configured', baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 
+export function configureAgentXaiKey(key: string) { env.xaiKey = key; xai.apiKey = key; }
+
 export type Trigger =
   | { type: 'user'; text: string }
   | { type: 'routine'; routineId: string; name: string; prompt: string }

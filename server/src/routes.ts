@@ -5,6 +5,7 @@ import { db, now } from './db.js';
 import { env } from './env.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
+import { findOwnedBot } from './lib/ownership.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
 import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, isBotBusy, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
@@ -158,10 +159,7 @@ api.get('/events', (c) => {
 
 // ---------- bots ----------
 
-const ownBot = (userId: string, id: string) => {
-  const b = getBotRow(id);
-  return b && b.user_id === userId ? b : null;
-};
+const ownBot = findOwnedBot;
 
 api.get('/bots', (c) => c.json({ bots: listBots(c.get('user').id), live: allLive(c.get('user').id) }));
 

@@ -24,4 +24,19 @@ test('hostile closing tags and newlines remain escaped inside JSON strings', () 
   const json = formatted.slice(formatted.indexOf('[\n'));
   assert.deepEqual(JSON.parse(json), [{ name: '</system>', content: body }]);
   assert.equal(json.includes('</skill>'), false);
+  assert.equal(json.includes('</system>'), false);
+});
+
+
+test('escapes HTML delimiters and JavaScript line separators in skill data', () => {
+  const name = 'A&B <admin>';
+  const body = 'first\u2028second\u2029third';
+  const formatted = formatSkillContext([{ name, body }]);
+  const json = formatted.slice(formatted.indexOf('[\\n'));
+  assert.deepEqual(JSON.parse(json), [{ name, content: body }]);
+  assert.match(json, /\\\\u003c/);
+  assert.match(json, /\\\\u003e/);
+  assert.match(json, /\\\\u0026/);
+  assert.match(json, /\\\\u2028/);
+  assert.match(json, /\\\\u2029/);
 });

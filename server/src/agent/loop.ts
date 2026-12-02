@@ -251,7 +251,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState): Promise<boolean> {
 }
 
 /** When a new message arrives while an approval is pending, close the batch with denials. */
-async function finishPending(ctx: ToolCtx, st: PendingState, _reason: string) {
+async function finishPending(ctx: ToolCtx, st: PendingState, reason: string) {
   const { botId } = ctx;
   if (st.approvalId) {
     const ap = db.prepare('SELECT * FROM approvals WHERE id=?').get(st.approvalId) as any;
@@ -262,7 +262,7 @@ async function finishPending(ctx: ToolCtx, st: PendingState, _reason: string) {
     }
   }
   for (const c of st.calls) {
-    st.outputs.push({ type: 'function_call_output', call_id: c.call_id, output: 'Skipped: the user sent a new message before approving this. Do not retry unless they ask.' });
+    st.outputs.push({ type: 'function_call_output', call_id: c.call_id, output: reason === 'stopped' ? 'Skipped: the user stopped this Bot before approving the action. Do not retry unless they ask again.' : 'Skipped: the user sent a new message before approving this. Do not retry unless they ask.' });
     const row = getRow(botId, c.rowSeq);
     if (row) updateRow(botId, c.rowSeq, { ...(row.body as ToolCallBody), status: 'denied', summary: 'Skipped' });
   }

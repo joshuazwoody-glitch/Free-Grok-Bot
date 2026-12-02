@@ -2,9 +2,9 @@
  * Default policy for first-party agent tools.
  *
  * Keep this allowlist intentionally small: a newly added native tool is gated
- * until its read-only behavior has been reviewed and explicitly allowlisted.
+ * until its low-risk behavior has been reviewed and explicitly allowlisted.
  */
-const READ_ONLY_NATIVE_TOOLS = new Set([
+const NATIVE_TOOLS_WITHOUT_APPROVAL = new Set([
   'computer_screenshot',
   'recall',
   'list_event_triggers',

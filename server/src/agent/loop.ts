@@ -157,6 +157,10 @@ async function runTurn(botId: string, trigger: Trigger) {
   setLive(botId, { isRunning: true, activity: { kind: 'thinking', since: now() }, awaiting: null, startedAt: now() });
 
   try {
+    if (!env.xaiKey) {
+      appendRow(botId, 'message', { type: 'message', role: 'assistant', text: 'Grok is not configured yet. Open Settings → General and add your xAI API key, then try again.' });
+      return;
+    }
     // A new user message supersedes any pending approval: deny it.
     const pendingRow = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as any;
     if (pendingRow && trigger.type !== 'resume') {

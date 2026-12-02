@@ -2,17 +2,13 @@ import { db, now } from './db.js';
 import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { orgo, OrgoError } from './orgo.js';
-import { getLive } from './store.js';
 import type { ComputerState } from './types.js';
 
 /**
- * One Orgo Linux computer per user (the "box"). Every bot gets its own Orgo screen
- * (separate X server) on that box, up to Orgo's 4-screen limit; past that, screens
- * are leased least-recently-used.
+ * Each autonomous Bot owns one persistent Orgo Linux computer. The old per-user
+ * shared-computer table is deliberately left untouched for an explicit migration.
  */
 
-const MAX_SCREENS = 4;
-const inflight = new Map<string, Promise<string>>();
 const botInflight = new Map<string, Promise<string>>();
 const botSuspending = new Map<string, Promise<void>>();
 const deletingBotComputers = new Set<string>();
@@ -24,33 +20,6 @@ export const BOX_ROOT = '/root/teammates';
  * "profile[s]" keeps the pattern from matching the shell command that contains it.
  */
 export const chromeProfilePattern = (botId: string) => `user-data-dir=.*/profile[s]/${botId}`;
-
-const linkedBoxes = new Set<string>();
-/**
- * Boxes created before the rename keep their data in /root/grokbot. Point BOX_ROOT at it once per box
- * (a symlink, so nothing moves and running Chrome profiles stay intact).
- */
-export async function linkLegacyBoxRoot(computerId: string): Promise<void> {
-  if (linkedBoxes.has(computerId)) return;
-  try {
-    await orgo.bash(computerId, undefined, `if [ -d /root/grokbot ] && [ ! -e ${BOX_ROOT} ]; then ln -s /root/grokbot ${BOX_ROOT}; fi; echo ok`, 30);
-    linkedBoxes.add(computerId);
-  } catch { /* retried on the next call */ }
-}
-
-function rowFor(userId: string) {
-  let r = db.prepare('SELECT * FROM computers WHERE user_id=?').get(userId) as any;
-  if (!r) {
-    db.prepare("INSERT INTO computers(user_id,status,updated_at) VALUES (?, 'absent', ?)").run(userId, now());
-    r = db.prepare('SELECT * FROM computers WHERE user_id=?').get(userId);
-  }
-  return r;
-}
-
-function setStatus(userId: string, status: ComputerState['status'], extra: { orgoId?: string; error?: string | null } = {}) {
-  db.prepare('UPDATE computers SET status=?, orgo_id=COALESCE(?, orgo_id), error=?, updated_at=? WHERE user_id=?').run(status, extra.orgoId ?? null, extra.error ?? null, now(), userId);
-  hub.emit(userId, { type: 'computer', state: computerState(userId) });
-}
 
 export interface BotComputerState {
   botId: string;
@@ -100,65 +69,6 @@ function mapStatus(s: string): ComputerState['status'] {
   if (s === 'frozen' || s === 'stopped') return 'stopped';
   if (s === 'error') return 'error';
   return 'starting';
-}
-
-/** Make sure the user's box exists and is running. Returns the Orgo computer UUID. */
-export function ensureComputer(userId: string): Promise<string> {
-  const existing = inflight.get(userId);
-  if (existing) return existing;
-  const p = (async () => {
-    await suspending.get(userId)?.catch(() => {});
-    const r = rowFor(userId);
-    try {
-      if (!r.orgo_id) {
-        await ensureWorkspace();
-        setStatus(userId, 'creating');
-        const user = db.prepare('SELECT email FROM users WHERE id=?').get(userId) as any;
-        const name = `teammates-${(user?.email ?? userId).split('@')[0].replace(/[^a-zA-Z0-9-]/g, '-').slice(0, 30)}-${userId.slice(-6)}`;
-        const c = await orgo.createComputer(name, `teammates-box-${userId}`);
-        setStatus(userId, mapStatus(c.status), { orgoId: c.id });
-        await prepareBox(c.id);
-        setStatus(userId, 'running', { orgoId: c.id });
-        return c.id;
-      }
-      const c = await orgo.getComputer(r.orgo_id);
-      if (c.status === 'running') {
-        if (r.status !== 'running') setStatus(userId, 'running');
-        return c.id;
-      }
-      if (c.status === 'suspended' || c.status === 'suspending' || c.asleep) {
-        const t0 = Date.now();
-        console.log(`[computer] resume user=${userId} computer=${c.id} (was ${c.status}${c.asleep ? `, asleep in ${c.asleep.where}` : ''})`);
-        setStatus(userId, 'resuming');
-        // Let an in-flight suspend settle first; resuming mid-suspend can be rejected.
-        for (let i = 0; i < 40 && (await orgo.getComputer(c.id)).status === 'suspending'; i++) await new Promise((res) => setTimeout(res, 3000));
-        await orgo.resume(c.id);
-        await waitRunning(c.id);
-        console.log(`[computer] resumed user=${userId} in ${Math.round((Date.now() - t0) / 1000)}s`);
-      } else if (c.status === 'frozen' || c.status === 'stopped' || c.status === 'error') {
-        setStatus(userId, 'starting');
-        await orgo.start(c.id);
-        await waitRunning(c.id);
-      } else {
-        setStatus(userId, mapStatus(c.status));
-        await waitRunning(c.id);
-      }
-      setStatus(userId, 'running');
-      return c.id;
-    } catch (e: any) {
-      if (e instanceof OrgoError && e.status === 404) {
-        // Computer was deleted out from under us: forget it so the next call recreates it.
-        db.prepare("UPDATE computers SET orgo_id=NULL, status='absent' WHERE user_id=?").run(userId);
-        db.prepare('DELETE FROM screens WHERE user_id=?').run(userId);
-      }
-      setStatus(userId, 'error', { error: String(e?.message ?? e) });
-      throw e;
-    } finally {
-      inflight.delete(userId);
-    }
-  })();
-  inflight.set(userId, p);
-  return p;
 }
 
 function botRowFor(userId: string, botId: string) {
@@ -318,49 +228,6 @@ export async function screenFor(userId: string, botId: string): Promise<{ comput
   const computerId = await ensureBotComputer(userId, botId);
   return { computerId, screenId: 'default' };
 }
-/** Orgo's extra screens start as a bare X display (black); give them the normal desktop and wallpaper. */
-async function prepareScreen(computerId: string, screenId: string) {
-  try {
-    const display = `:${screenId.replace('screen-', '')}`;
-    // xfwm4's compositor paints over the root window, so run a desktop (wallpaper) on this display.
-    // xfdesktop is single-instance per D-Bus session, hence a private session per screen.
-    const pid = `/tmp/teammates-desktop-${display.slice(1)}.pid`;
-    const legacyPid = `/tmp/grokbot-desktop-${display.slice(1)}.pid`; // desktops started before the rename
-    await orgo.bash(
-      computerId,
-      screenId,
-      `export DISPLAY=${display}; if { [ -f ${pid} ] && kill -0 $(cat ${pid}); } 2>/dev/null || { [ -f ${legacyPid} ] && kill -0 $(cat ${legacyPid}); } 2>/dev/null; then echo running; else ` +
-        `(setsid nohup dbus-run-session -- xfdesktop --disable-wm-check >/tmp/teammates-desktop-${display.slice(1)}.log 2>&1 < /dev/null & echo $! > ${pid}); sleep 2; echo started; fi`,
-      30,
-    );
-  } catch { /* cosmetic; ignore */ }
-}
-
-const suspending = new Map<string, Promise<void>>();
-
-export function suspendComputer(userId: string, reason = 'manual'): Promise<void> {
-  const existing = suspending.get(userId);
-  if (existing) return existing;
-  const p = (async () => {
-    const r = rowFor(userId);
-    if (!r.orgo_id) return;
-    console.log(`[computer] suspend user=${userId} computer=${r.orgo_id} reason=${reason}`);
-    setStatus(userId, 'suspending');
-    try {
-      await orgo.suspend(r.orgo_id);
-      setStatus(userId, 'suspended');
-      console.log(`[computer] suspended user=${userId}`);
-    } catch (e: any) {
-      console.warn(`[computer] suspend failed user=${userId}: ${e?.message ?? e}`);
-      setStatus(userId, 'running', { error: String(e?.message ?? e) });
-      throw e;
-    }
-  })();
-  suspending.set(userId, p);
-  p.finally(() => suspending.delete(userId)).catch(() => {});
-  return p;
-}
-
 /** Refresh status from Orgo (cheap; used when the UI opens). */
 export async function refreshComputer(userId: string): Promise<ComputerState> {
   const rows = db.prepare('SELECT bot_id, orgo_id, status FROM bot_computers WHERE user_id=? AND orgo_id IS NOT NULL').all(userId) as any[];

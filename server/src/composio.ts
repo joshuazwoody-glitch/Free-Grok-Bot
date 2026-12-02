@@ -4,7 +4,7 @@ import { db } from './db.js';
 import { env } from './env.js';
 import type { Toolkit } from './types.js';
 
-let composio = new Composio({ apiKey: env.composioKey || 'not-configured', provider: new OpenAIResponsesProvider() });
+export let composio = new Composio({ apiKey: env.composioKey || 'not-configured', provider: new OpenAIResponsesProvider() });
 
 export function configureComposioKey(key: string) {
   env.composioKey = key;

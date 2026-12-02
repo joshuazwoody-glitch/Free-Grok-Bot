@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import os from 'node:os';
 import { streamSSE } from 'hono/streaming';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { db, now } from './db.js';
@@ -131,6 +132,51 @@ api.post('/auth/logout', (c) => { destroySession(c); return c.json({ ok: true })
 api.use('/*', async (c, next) => {
   if (c.req.path.startsWith('/api/auth/') || c.req.path.startsWith('/api/apps/callback') || c.req.path === '/api/health') return next();
   return requireUser(c, next);
+});
+
+// ---------- authenticated system diagnostics ----------
+
+// Host-level details are available only to signed-in users. Never return credentials or raw env values.
+api.get('/diagnostics/system', (c) => {
+  const memory = process.memoryUsage();
+  let databaseOk = false;
+  try {
+    db.prepare('SELECT 1 AS ok').get();
+    databaseOk = true;
+  } catch {
+    databaseOk = false;
+  }
+
+  return c.json({
+    ok: databaseOk,
+    checkedAt: new Date().toISOString(),
+    runtime: {
+      nodeVersion: process.version,
+      platform: os.platform(),
+      architecture: os.arch(),
+      uptimeSeconds: Math.floor(process.uptime()),
+    },
+    hardware: {
+      cpuCores: os.cpus().length,
+      totalMemoryBytes: os.totalmem(),
+      freeMemoryBytes: os.freemem(),
+      loadAverage: os.loadavg(),
+      gpuDetection: 'not_available_from_node_runtime',
+    },
+    processMemory: {
+      residentBytes: memory.rss,
+      heapUsedBytes: memory.heapUsed,
+      heapTotalBytes: memory.heapTotal,
+      externalBytes: memory.external,
+    },
+    providers: {
+      model: env.xaiModel,
+      xaiConfigured: Boolean(env.xaiKey),
+      composioConfigured: Boolean(env.composioKey),
+      orgoConfigured: Boolean(env.orgoKey),
+    },
+    database: { ok: databaseOk },
+  });
 });
 
 // ---------- events (SSE) ----------

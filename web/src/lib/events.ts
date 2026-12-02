@@ -9,6 +9,7 @@ interface EventStreamOptions {
   getStore?: () => StoreState;
   schedule?: typeof setTimeout;
   cancel?: typeof clearTimeout;
+  closedState?: number;
 }
 
 /**
@@ -20,6 +21,7 @@ export function startEvents(options: EventStreamOptions = {}): () => void {
   const getStore = options.getStore ?? (() => useStore.getState());
   const schedule = options.schedule ?? setTimeout;
   const cancel = options.cancel ?? clearTimeout;
+  const closedState = options.closedState ?? EventSource.CLOSED;
 
   let source: EventSourceLike | null = null;
   let stopped = false;
@@ -60,7 +62,7 @@ export function startEvents(options: EventStreamOptions = {}): () => void {
     current.onerror = () => {
       if (stopped || source !== current) return;
       getStore().set({ sseConnected: false });
-      if (current.readyState === EventSource.CLOSED && timer === undefined) {
+      if (current.readyState === closedState && timer === undefined) {
         source = null;
         timer = schedule(() => {
           timer = undefined;

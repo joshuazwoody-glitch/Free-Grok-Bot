@@ -68,8 +68,11 @@ test('stopAndDrain awaits process cleanup before releasing the drain barrier', a
   const workGate = deferred<void>();
   const cleanupGate = deferred<void>();
   let cleanupStarted = false;
+  let workStarted = false;
   let workFinished = false;
-  q.enqueue('a', async () => { await workGate.promise; workFinished = true; }, () => {});
+  q.enqueue('a', async () => { workStarted = true; await workGate.promise; workFinished = true; }, () => {});
+  await Promise.resolve();
+  assert.equal(workStarted, true);
   const stopping = q.stopAndDrain('a', async () => {
     cleanupStarted = true;
     await cleanupGate.promise;
@@ -91,7 +94,10 @@ test('stopAndDrain awaits process cleanup before releasing the drain barrier', a
 test('stopAndDrain still waits for active work before reporting cleanup failure', async () => {
   const q = new BotQueue();
   const gate = deferred<void>();
-  q.enqueue('a', async () => { await gate.promise; }, () => {});
+  let workStarted = false;
+  q.enqueue('a', async () => { workStarted = true; await gate.promise; }, () => {});
+  await Promise.resolve();
+  assert.equal(workStarted, true);
   const stopping = q.stopAndDrain('a', async () => { throw new Error('browser cleanup failed'); });
   let settled = false;
   const rejected = assert.rejects(stopping, /browser cleanup failed/).then(() => { settled = true; });

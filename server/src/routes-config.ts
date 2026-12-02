@@ -20,7 +20,8 @@ import type { LibraryFile, Memory, Skill } from './types.js';
  */
 export const configApi = new Hono<AuthVars>();
 
-for (const p of ['/bots/*', '/skills/*', '/computer/*']) configApi.use(p, requireUser);
+// This router has no public endpoints. Protect every present and future route by default.
+configApi.use('*', requireUser);
 
 const ownBot = (userId: string, id: string) => {
   const b = getBotRow(id);

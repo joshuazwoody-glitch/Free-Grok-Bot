@@ -82,6 +82,37 @@ function ThemeTile({ value, label, current, onPick }: { value: Theme; label: str
 function GeneralSection() {
   const theme = useConfigUI((s) => s.theme);
   const setTheme = useConfigUI((s) => s.setTheme);
+  const [status, setStatus] = useState<{ xaiConfigured: boolean; composioConfigured: boolean; orgoConfigured: boolean } | null>(null);
+  const [xaiKey, setXaiKey] = useState('');
+  const [composioKey, setComposioKey] = useState('');
+  const [orgoKey, setOrgoKey] = useState('');
+  const [orgoWorkspaceId, setOrgoWorkspaceId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => { configApi.providerStatus().then(setStatus).catch((e) => setMessage((e as Error).message)); }, []);
+  const saveProviders = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await configApi.configureProviders({
+        ...(xaiKey.trim() ? { xaiKey: xaiKey.trim() } : {}),
+        ...(composioKey.trim() ? { composioKey: composioKey.trim() } : {}),
+        ...(orgoKey.trim() ? { orgoKey: orgoKey.trim() } : {}),
+        ...(orgoWorkspaceId.trim() ? { orgoWorkspaceId: orgoWorkspaceId.trim() } : {}),
+      });
+      setStatus(result.status);
+      setXaiKey('');
+      setComposioKey('');
+      setOrgoKey('');
+      setOrgoWorkspaceId('');
+      setMessage('Saved. Your Grok key is active immediately; connected-app and computer features are enabled when their provider keys are supplied.');
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <>
       <PageHead title="General" />
@@ -93,6 +124,40 @@ function GeneralSection() {
           <ThemeTile value="dark" label="Dark" current={theme} onPick={setTheme} />
         </div>
         <div className="cfg-field__hint">System follows your device’s light or dark setting.</div>
+      </section>
+      <section className="cfg-section">
+        <div className="cfg-section__label">AI and computer providers</div>
+        <form className="cfg-card" onSubmit={saveProviders} style={{ padding: 16, display: 'grid', gap: 12 }}>
+          <div className="cfg-row">
+            <div className="cfg-row__text">
+              <div className="cfg-row__title">Grok (xAI) API key <span className="cfg-chip">{status?.xaiConfigured ? 'Configured' : 'Required'}</span></div>
+              <div className="cfg-row__sub">Required for your Bots to think and respond. Paste your key here; it is never sent back to the browser.</div>
+            </div>
+          </div>
+          <input className="cfg-input" type="password" autoComplete="new-password" spellCheck={false} placeholder={status?.xaiConfigured ? 'Already saved — enter only to replace' : 'Paste your xAI API key'} value={xaiKey} onChange={(e) => setXaiKey(e.target.value)} />
+          <div className="cfg-row">
+            <div className="cfg-row__text">
+              <div className="cfg-row__title">Composio API key <span className="cfg-chip">{status?.composioConfigured ? 'Configured' : 'Optional'}</span></div>
+              <div className="cfg-row__sub">Enables connected apps such as Gmail, Calendar and other integrations.</div>
+            </div>
+          </div>
+          <input className="cfg-input" type="password" autoComplete="new-password" spellCheck={false} placeholder={status?.composioConfigured ? 'Already saved — enter only to replace' : 'Paste your Composio key (optional)'} value={composioKey} onChange={(e) => setComposioKey(e.target.value)} />
+          <div className="cfg-row">
+            <div className="cfg-row__text">
+              <div className="cfg-row__title">Orgo API key and workspace <span className="cfg-chip">{status?.orgoConfigured ? 'Configured' : 'Optional'}</span></div>
+              <div className="cfg-row__sub">Enables each Bot to have its own cloud computer. Provider usage may incur charges.</div>
+            </div>
+          </div>
+          <input className="cfg-input" type="password" autoComplete="new-password" spellCheck={false} placeholder={status?.orgoConfigured ? 'Orgo key already saved — enter to replace' : 'Orgo API key (optional)'} value={orgoKey} onChange={(e) => setOrgoKey(e.target.value)} />
+          <input className="cfg-input" type="text" autoComplete="off" spellCheck={false} placeholder={status?.orgoConfigured ? 'Workspace already saved — enter to replace' : 'Orgo workspace ID (optional)'} value={orgoWorkspaceId} onChange={(e) => setOrgoWorkspaceId(e.target.value)} />
+          {message && <div className="cfg-field__hint" role="status">{message}</div>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="cfg-btn cfg-btn--primary" disabled={saving || (!xaiKey.trim() && !composioKey.trim() && !orgoKey.trim() && !orgoWorkspaceId.trim())}>
+              {saving ? 'Saving…' : 'Save provider settings'}
+            </button>
+          </div>
+        </form>
+        <div className="cfg-field__hint">Keys are saved locally in the app folder and are not displayed again. Leave a field blank to keep its existing value. Keep this folder private and never share it.</div>
       </section>
     </>
   );

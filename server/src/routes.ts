@@ -8,8 +8,8 @@ import { hub } from './lib/hub.js';
 import { findOwnedBot } from './lib/ownership.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
 import { allLive, appendRow, clearConversation, emitBot, getBot, getLive, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
-import { enqueue, interrupt, isBotBusy, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
-import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer, suspendBotComputer } from './computer.js';
+import { enqueue, isBotBusy, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
+import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer, suspendBotComputer, terminateBotBrowser } from './computer.js';
 import { viewerCount } from './idle.js';
 import { orgo } from './orgo.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
@@ -184,6 +184,7 @@ api.delete('/bots/:id', async (c) => {
   const userId = c.get('user').id;
   const b = ownBot(userId, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
   await stopBotAndWait(b.id);
   try {
     await deleteBotComputer(userId, b.id);
@@ -238,21 +239,34 @@ api.post('/bots/:id/messages', async (c) => {
   return c.json({ row });
 });
 
-api.post('/bots/:id/interrupt', (c) => {
-  const b = ownBot(c.get('user').id, c.req.param('id'));
+api.post('/bots/:id/interrupt', async (c) => {
+  const userId = c.get('user').id;
+  const b = ownBot(userId, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  interrupt(b.id);
-  return c.json({ ok: true });
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
+  await stopBotAndWait(b.id);
+  try {
+    await terminateBotBrowser(userId, b.id);
+    return c.json({ ok: true });
+  } catch (e: any) {
+    return c.json({ error: `Bot work stopped, but browser cleanup failed: ${String(e?.message ?? e)}` }, 502);
+  } finally {
+    resumeBot(b.id);
+  }
 });
 
 api.post('/bots/:id/fresh', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
   await stopBotAndWait(b.id);
   try {
+    await terminateBotBrowser(c.get('user').id, b.id);
     clearConversation(b.id);
     emitBot(b.id);
     return c.json({ ok: true });
+  } catch (e: any) {
+    return c.json({ error: `Fresh could not safely finish browser cleanup: ${String(e?.message ?? e)}` }, 502);
   } finally {
     resumeBot(b.id);
   }

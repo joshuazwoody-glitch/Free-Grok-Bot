@@ -25,8 +25,9 @@ if not defined NODE_MAJOR (
   pause
   exit /b 1
 )
-if %NODE_MAJOR% LSS 22 (
-  echo Node.js 22 or newer is required. Run download.bat again.
+node -e "const [a,b,c]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&(b>22||(b===22&&c>=3)))?0:1)"
+if errorlevel 1 (
+  echo Node.js 22.22.3 or newer is required. Run download.bat again.
   pause
   exit /b 1
 )

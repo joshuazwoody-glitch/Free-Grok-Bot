@@ -94,7 +94,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 
 | Task | Bot name/model | Branch | Status | Evidence / PR |
 | --- | --- | --- | --- | --- |
-| O | ChatGPT (GPT-6) | `research/local-networking-bot-communication` | CLAIMED — research/design | Deliverable: `docs/research/local-networking-and-bot-communication.md` (in progress) |
+| O | ChatGPT (GPT-6) | `research/local-networking-bot-communication` | SUBMITTED — draft PR #13 | [Local networking and Bot communication design](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/13) |
 
 #### Rules for every Bot
 

@@ -38,6 +38,19 @@ const shot = (n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
 const botName = `QA ${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`;
 let botId = null;
 
+await step('authenticated system diagnostics', async () => {
+  const response = await api('/api/diagnostics/system');
+  if (!response.ok) throw new Error('diagnostics returned ' + response.status);
+  const data = await response.json();
+  if (typeof data.ok !== 'boolean' || !data.runtime?.nodeVersion) throw new Error('missing runtime diagnostics');
+  if (!Number.isInteger(data.hardware?.cpuCores) || data.hardware.cpuCores < 1) throw new Error('missing CPU diagnostics');
+  if (typeof data.hardware?.totalMemoryBytes !== 'number' || typeof data.hardware?.freeMemoryBytes !== 'number') throw new Error('missing memory diagnostics');
+  if (typeof data.database?.ok !== 'boolean') throw new Error('missing database status');
+  if (JSON.stringify(data).includes('XAI_API_KEY') || JSON.stringify(data).includes('COMPOSIO_API_KEY')) throw new Error('diagnostics leaked secret variable names');
+  await shot('00-system-diagnostics');
+});
+
+
 await step('app loads with sidebar', async () => {
   await page.goto(BASE);
   await page.getByText('Quinn').first().waitFor({ timeout: 15000 });

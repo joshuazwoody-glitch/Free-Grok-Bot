@@ -30,10 +30,11 @@ These are the current owner-directed priorities and the source of truth for auto
 
 ### Critical — complete in this order
 
-1. **Real per-Bot isolation (highest priority).** Bots must not share a root Linux VM, filesystem, Chrome profile, browser process, or logged-in session. Implement one isolated persistent computer/VM/container per autonomous Bot, with Bot-scoped provisioning, storage, viewer routing, process lifecycle, and cleanup. Fail closed when provider capacity is unavailable; never fall back to a shared VM. Preserve existing shared-VM data until an explicit migration plan is approved.
-2. **Race-free computer allocation.** PR #39 replaces shared screen leasing with one dedicated computer per Bot, uses a unique Bot-owned database row/provider ID, coalesces concurrent provisioning for the same Bot, and reserves per-user capacity transactionally. This makes PR #33's shared-VM screen-lease patch superseded for the isolated-computer path; do not merge it independently without re-reviewing the new architecture.
-3. **Safe fresh-conversation and deletion lifecycle.** Clearing a conversation or deleting a Bot/subagent must stop and await its queued/running work before clearing/deleting state. Terminate its browser/Chrome processes and release its computer resources so stale tool results, browser sessions, or processes cannot leak into another conversation or Bot.
-4. **Complete approval disclosure.** Every action in a batched Composio approval request must be visible to the user before approval. Never truncate or hide actions while allowing the whole batch to be approved; add regression tests for large batches and displayed-vs-approved action identity.
+1. **True per-Bot computer isolation.** Every autonomous Bot must have its own persistent computer, filesystem, browser profile, process space, and viewer session. All computer, file, screenshot, and viewer routes must resolve through the authenticated user's ownership of that Bot. No shared-VM fallback.
+2. **Race-free computer allocation.** Use unique Bot-owned database/provider identities, coalesce duplicate provisioning for the same Bot, reserve per-user capacity transactionally, and fail safely at the configured cap. Never silently upgrade provider capacity or create a second computer for the same Bot.
+3. **Safe Fresh, stop, and delete.** Cancel queued work, abort active model work, terminate only the owning Bot's browser processes, wait for active work and cleanup to settle, expire pending approvals, and release resources. Bind delayed writes to the conversation generation so stale results cannot appear after Fresh or deletion.
+4. **Complete action approval disclosure.** Show every action and its complete non-secret arguments before approval. Redact credential fields; block instead of truncating oversized disclosures; bind consent to the exact ordered actions and raw arguments; reject invalid, expired, replayed, or changed approvals. A blocked policy always wins.
+5. **Strong authentication, security, and tenant boundaries.** Require authentication and ownership checks on protected API routes; protect and hash session tokens; enforce CSRF and exact VNC origins; keep provider keys server-side; prevent cross-user and cross-Bot file/desktop access; treat external content and skills as untrusted; and keep shell/desktop/connected-app execution behind server-enforced approval gates. Run a dependency audit and block high-severity vulnerabilities.
 
 ### Important secondary bugs — after the critical items
 
@@ -48,9 +49,15 @@ These are the current owner-directed priorities and the source of truth for auto
 
 ### Security posture and acceptance criteria
 
-The current architecture is **not production-ready** until real Bot isolation, race-free allocation, and queue-safe cleanup are implemented and verified. Separate screens are not isolation. Preserve the existing strengths: loopback-by-default, CSRF protection, HTTP-only cookies, ownership checks, parameterized SQL, and basic approval gating. Preserve the functional core agent loop (serialization, streaming, memory, and tools) while hardening its boundaries.
+The five P0 gates now have an integrated implementation and automated regression suite on `release/p0-test-integration`. CI and the Windows launcher smoke test pass. **Live Orgo provisioning/deletion and real multi-user isolation still require testing in an owner-controlled workspace before production use.** Separate screens are not isolation. Preserve loopback-by-default, CSRF protection, HTTP-only cookies, tenant-scoped SQL, hashed session tokens, exact-origin VNC checks, and server-side approval enforcement.
 
 For every task: inspect current main and open PRs first; claim scope in this README before coding; add focused regression tests; run relevant tests/typecheck/build when execution is available; record exact commands and truthful results; open a draft PR; update this README with the PR and remaining risks. Never claim tests passed unless actually run. Never merge without explicit owner approval.
+
+## Windows portable test build
+
+The integrated P0 test branch produces a portable Windows ZIP. Extract it, double-click `installer.bat` once, enter your provider credentials in the private `.env` file, then use `start.bat` and `stop.bat` for later runs. The installer checks Node.js, installs locked dependencies, typechecks, and builds the app; CI also smoke-tests the actual background start/stop scripts on Windows.
+
+**Important:** this test build uses xAI, Composio, and Orgo cloud services. Provider accounts/keys are required and computer/API usage may incur charges. It is **not** the promised fully free local hypervisor/runtime; that remains a separate unfinished product requirement. Do not expose the local server to your network or public internet.
 
 ## Product vision and planning board
 

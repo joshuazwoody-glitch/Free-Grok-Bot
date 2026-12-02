@@ -138,6 +138,21 @@ CREATE TABLE IF NOT EXISTS composio_sessions (
 );
 `);
 
+// Repair any duplicate legacy screen leases before enforcing one Bot per desktop.
+db.exec(`
+DELETE FROM screens AS stale
+WHERE EXISTS (
+  SELECT 1 FROM screens AS newer
+  WHERE newer.user_id = stale.user_id
+    AND newer.screen_id = stale.screen_id
+    AND (
+      newer.last_used_at > stale.last_used_at
+      OR (newer.last_used_at = stale.last_used_at AND newer.bot_id > stale.bot_id)
+    )
+);
+CREATE UNIQUE INDEX IF NOT EXISTS screens_user_screen_unique ON screens(user_id, screen_id);
+`);
+
 // Idempotent column migrations for tables that predate a column.
 function addColumn(table: string, col: string, ddl: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

@@ -31,7 +31,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install locked dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Typecheck
         run: npm run typecheck
       - name: Build production app
@@ -45,7 +45,7 @@ jobs:
           }
           $download = Get-Content download.bat -Raw
           $start = Get-Content start.bat -Raw
-          if ($download -notmatch 'npm ci') { throw 'download.bat must use npm ci' }
+          if ($download -notmatch 'npm ci --ignore-scripts') { throw 'download.bat must use npm ci --ignore-scripts to avoid an implicit native rebuild' }
           $sampleEnv = Get-Content .env.example -Raw
           $configuredEnv = [regex]::Replace($sampleEnv, '(?m)^APP_URL=http://localhost:5173(?=\s*(?:#|$))', 'APP_URL=http://localhost:8787')
           if ($configuredEnv -notmatch '(?m)^APP_URL=http://localhost:8787\s+#') { throw 'download.bat APP_URL rewrite must handle the commented .env.example line' }

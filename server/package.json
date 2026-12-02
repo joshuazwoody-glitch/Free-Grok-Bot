@@ -12,7 +12,8 @@
     "test:computer-capacity": "node --import tsx --test src/computer-capacity.test.ts",
     "test:vnc-origin": "node --import tsx --test src/vnc-origin.test.ts",
     "test:store-generation": "node --import tsx --test src/store-generation.test.mjs",
-    "test:session-cookie": "node --import tsx --test src/lib/session-cookie.test.ts"
+    "test:session-cookie": "node --import tsx --test src/lib/session-cookie.test.ts",
+    "test:tenant-boundaries": "node --import tsx --test src/lib/ownership.test.mjs"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",

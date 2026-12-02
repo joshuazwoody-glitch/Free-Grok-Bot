@@ -8,7 +8,8 @@
     "start": "node --env-file=../.env dist/index.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:policy": "node --import tsx --test src/agent/native-policy.test.ts"
+    "test:policy": "node --import tsx --test src/agent/native-policy.test.ts",
+    "test:approval-batch": "node --import tsx --test src/agent/approval-batch.test.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",

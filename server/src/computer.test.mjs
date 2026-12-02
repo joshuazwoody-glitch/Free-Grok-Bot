@@ -13,7 +13,7 @@ process.env.DB_PATH = ':memory:';
 
 const { db } = await import('./db.js');
 const { orgo } = await import('./orgo.js');
-const { ensureBotComputer, screenFor, botComputerState, deleteBotComputer } = await import('./computer.js');
+const { ensureBotComputer, screenFor, botComputerState, deleteBotComputer, botBrowserCleanupCommand } = await import('./computer.js');
 
 function seed(userId, botIds) {
   db.prepare('DELETE FROM users').run();
@@ -100,4 +100,12 @@ test('successful provider deletion removes only the selected Bot computer record
   assert.deepEqual(deleted, [a]);
   assert.equal(botComputerState('user-delete-ok', 'bot-delete-a'), null);
   assert.equal(botComputerState('user-delete-ok', 'bot-delete-b').orgoId, b);
+});
+
+test('browser cleanup is scoped to one validated Bot profile and safely quoted', () => {
+  const command = botBrowserCleanupCommand('bot-alpha', true);
+  assert.match(command, /profile\\[s\\]\\/bot-alpha/);
+  assert.match(command, /\\/root\\/teammates\\/profiles\\/bot-alpha\\/Singleton\\*/);
+  assert.equal(command.includes('bot-beta'), false);
+  assert.throws(() => botBrowserCleanupCommand("bot-alpha'; touch /tmp/owned; echo '", true), /Invalid Bot ID/);
 });

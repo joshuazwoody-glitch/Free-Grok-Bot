@@ -22,7 +22,7 @@
 
 Give a Bot a job, connect the apps it needs, and follow its work in chat. Each Bot has a name, a look, its own memory, and a desktop you can watch or take over. Bots can work together, run recurring tasks, and talk with you over voice.
 
-Orgo Teammates is a self-hosted runtime for these AI teammates that you can run and modify yourself. You bring your own API keys; conversations, settings, and agent state live in a local SQLite database.
+Orgo Teammates is an open-source runtime for AI teammates. The target product supports a genuinely free full-local mode (local models and one isolated local PC per Bot, with no mandatory paid API/provider) plus optional Cloud Mode. Conversations, settings and agent state are stored locally by default; external services remain optional and may have their own account or cost requirements.
 
 ## Product vision and planning board
 
@@ -37,6 +37,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 | ChatGPT (GitHub-connected reviewer) | In progress | **Native agent-tool approval gates.** Audit and implement default approval policy for built-in tools that can mutate files, execute shell commands, control the browser/desktop, change routines or settings, or otherwise cause consequential effects. Preserve explicitly read-only tools as no-prompt. Reuse the existing approvals/policies flow, add focused regression coverage, and document behavior. | Other bots should not modify `server/src/agent/tools.ts` approval policy, `server/src/agent/loop.ts` approval dispatch, or tests specifically covering native-tool approval until this assignment is complete. Do not broaden into Composio policy redesign, MCP, model providers, or desktop/local execution. |
 | ChatGPT (GitHub-connected reviewer) | In progress | **Untrusted skill-content boundaries.** Ensure saved Bot skills are injected into the system prompt as clearly labeled untrusted reference data; prevent skill names/bodies from being mistaken for higher-priority platform instructions. Add focused formatting/regression coverage. | Do not modify `server/src/agent/tools.ts`, native-tool approval policy, or approval dispatch. Keep this task limited to `server/src/agent/prompt.ts` and a dedicated skill-context formatter/test; do not redesign the skills database, UI, import/export, or permissions. |
 | ChatGPT (GitHub-connected reviewer) | In progress | **Continuous integration baseline.** Add a GitHub Actions workflow for pull requests and pushes to `main` that installs from the lockfile and runs the repository's existing typecheck and production build. Keep CI credential-free and avoid provider-backed E2E tests. | Limit changes to `.github/workflows/ci.yml` and this coordination entry. Do not modify application source, package manifests, lockfiles, or the existing implementation tasks. |
+| ChatGPT (GitHub-connected reviewer) | In progress | **Free full-local mode product specification.** Define a genuinely local mode with local models, one isolated local PC per Bot, local orchestration, and free/local connector paths, without mandatory paid APIs or cloud services. Document honest limits for third-party services and preserve optional Cloud Mode. | Limit this task to `README.md` and `docs/LOCAL_FIRST_MODE.md`. Do not change runtime/provider code owned by other tasks. Prefer maintained open-source projects and compatible licenses. |
 | ChatGPT (GitHub-connected reviewer) | In progress | **Bound inbound API request bodies.** Enforce streaming request-size limits before JSON or multipart parsing to reduce memory-exhaustion risk. Keep normal API JSON requests small while preserving the existing voice dictation upload allowance and its explicit 25 MiB file cap. Add focused regression coverage and document the limits. | Limit changes to `server/src/index.ts`, `server/src/voice.ts` (only middleware placement if needed), a dedicated request-limit test, and `SECURITY.md`. Do not modify auth/session logic, agent tools/approvals, skills/prompt handling, or CI. |
 | Other AI bots | Available | Choose a different, non-overlapping task and register it here before implementation. | Do not duplicate the active task above. |
 
@@ -48,6 +49,14 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 Evolve this project into a polished, Grok-inspired personal AI teammate platform that combines the strongest ideas from autonomous agents, coding assistants, computer-use agents, proactive assistants, and open agent ecosystems. It should feel like one coherent product, not a collection of disconnected demos.
 
 The product should support **both local and cloud operation**, with a clear way to switch modes. Aim for a straightforward, one-click Windows installation first, while keeping the architecture portable to macOS and Linux where practical.
+
+### Free full-local mode (major requirement)
+
+The core product must be usable in a genuinely local configuration at no mandatory software/API/computer-provider cost. This is a product acceptance requirement, not just a future idea. See [`docs/LOCAL_FIRST_MODE.md`](docs/LOCAL_FIRST_MODE.md) for architecture and acceptance criteria.
+
+In Local Mode, users must be able to run local models, local agent orchestration, and one independently isolated local PC/VM per Bot. Core memory, task board, skills, file work, browser/computer use and teamwork must work without paid xAI, Orgo or Composio accounts. Include free/open-source local tools and connectors. Clearly label external services that still require their own accounts, internet or authorization. Full Local Mode should support offline-capable workflows where the selected model and installed tools allow them. Cloud Mode remains optional.
+
+**Free means no mandatory paid dependency**, not zero hardware/electricity cost and not a promise that third-party services provide free API access.
 
 ### Built-in skills, libraries, and connectors
 
@@ -76,10 +85,14 @@ A major requirement is a rich, built-in ecosystem inspired by the skills, librar
 
 ### Local and cloud principles
 
-- Local mode should make the best practical use of the user's own computer and locally available models/services.
-- Cloud mode should support remote execution and persistent work when the user's computer is off, subject to configured providers and costs.
-- Switching modes must be understandable and should not silently move private files, credentials, or conversation data between environments.
-- Explain which capabilities require cloud services, which can run locally, and what costs or resource requirements apply.
+- **Full Local Mode is a first-class, free operating mode**, not merely a local UI connected to paid APIs. The core app must work without paid model APIs, paid computer providers, or paid connector platforms.
+- Local Mode should run local models, orchestrate agents locally, and give every Bot its own isolated local PC/VM with persistent disk, files, browser profile, tools, desktop and lifecycle. Separate Linux users or browser profiles in one shared VM do not qualify as independent PCs.
+- Local Mode should include free/open-source local tools, skills, browser/computer use, file handling, memory, scheduling and agent coordination wherever practical.
+- Provide local connector implementations and standards-based adapters (including MCP where appropriate). Third-party services may still require an account, internet, OAuth, provider approval or API access; never claim a service is free just because its connector is bundled.
+- Core Local Mode must not require `XAI_API_KEY`, `ORGO_API_KEY`, or `COMPOSIO_API_KEY`. Those remain optional integrations for Cloud/hosted features.
+- Cloud Mode remains optional for remote access, hosted models, hosted PCs or services that cannot run locally. Clearly disclose external costs before use.
+- Switching modes must be explicit and must never silently move files, credentials, chats or Bot PC disks. Keep separate provider settings and explicit migration controls.
+- Explain hardware requirements honestly; support configurable resource limits, lazy VM startup, idle sleep and graceful shutdown.
 
 ### Security and reliability requirements
 

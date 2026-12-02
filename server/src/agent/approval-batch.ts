@@ -61,6 +61,10 @@ function redactSensitiveArguments(value: any, depth = 0): any {
   return out;
 }
 
+export function redactArgumentsForDisplay(value: unknown): unknown {
+  return redactSensitiveArguments(value);
+}
+
 /**
  * Show every action and its complete non-secret arguments. If the complete
  * disclosure is too large to present, throw so the caller blocks the action

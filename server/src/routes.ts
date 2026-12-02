@@ -7,7 +7,7 @@ import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { findOwnedBot } from './lib/ownership.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
-import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
+import { allLive, appendRow, clearConversation, emitBot, getBot, getLive, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, isBotBusy, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
 import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer, suspendBotComputer } from './computer.js';
 import { viewerCount } from './idle.js';

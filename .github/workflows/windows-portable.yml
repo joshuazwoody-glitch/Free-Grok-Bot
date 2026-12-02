@@ -32,6 +32,10 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --ignore-scripts
+      - name: Verify bundled SQLite binary
+        run: node --input-type=module -e "import Database from 'better-sqlite3'; const db = new Database(':memory:'); if (db.prepare('SELECT 1 AS ok').get().ok !== 1) process.exit(1); db.close();"
+      - name: P0 regression tests
+        run: npm run test:p0 -w server
       - name: Typecheck
         run: npm run typecheck
       - name: Build production app

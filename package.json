@@ -10,7 +10,8 @@
     "dev": "node scripts/dev.mjs",
     "build": "npm run build -w web && npm run build -w server",
     "start": "npm run start -w server",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "test:dev-launcher": "node tests/dev-launcher.mjs"
   },
   "engines": {
     "node": ">=22"

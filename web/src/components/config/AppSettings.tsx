@@ -14,6 +14,7 @@ import { ConfirmButton } from './ui';
 
 const SECTIONS: { id: AppSection; label: string }[] = [
   { id: 'general', label: 'General' },
+  { id: 'diagnostics', label: 'Diagnostics' },
   { id: 'computer', label: 'Computer' },
   { id: 'permissions', label: 'Permissions' },
   { id: 'apps', label: 'Connected apps' },
@@ -46,6 +47,7 @@ export function AppSettings() {
         <button type="button" className="app-settings__close icon-btn" onClick={close} aria-label="Close settings" title="Close (Esc)"><Icon name="close" opacity={0.8} /></button>
         <div className="app-settings__page">
           {section === 'general' && <GeneralSection />}
+          {section === 'diagnostics' && <DiagnosticsSection />}
           {section === 'computer' && <ComputerSection />}
           {section === 'permissions' && <PermissionsSection />}
           {section === 'apps' && <AppsSection />}
@@ -65,6 +67,88 @@ function PageHead({ title, sub }: { title: string; sub?: string }) {
     </div>
   );
 }
+
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return 'Unavailable';
+  const units = ['B', 'KB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return [days ? `${days}d` : '', hours ? `${hours}h` : '', `${minutes}m`].filter(Boolean).join(' ');
+}
+
+function DiagnosticsSection() {
+  const [data, setData] = useState<Awaited<ReturnType<typeof configApi.systemDiagnostics>> | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try { setData(await configApi.systemDiagnostics()); }
+    catch (e) { setError((e as Error).message || 'Could not load system diagnostics.'); }
+    finally { setBusy(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const memoryUsed = data ? data.hardware.totalMemoryBytes - data.hardware.freeMemoryBytes : 0;
+  const memoryPercent = data && data.hardware.totalMemoryBytes > 0
+    ? Math.min(100, Math.max(0, memoryUsed / data.hardware.totalMemoryBytes * 100)) : 0;
+
+  return (
+    <>
+      <PageHead title="Diagnostics" sub="A read-only snapshot of this app server and its available system resources. Refresh to check again." />
+      <section className="cfg-section">
+        <div className="cfg-row">
+          <div className="cfg-row__text">
+            <div className="cfg-row__title">{busy ? 'Checking system…' : data?.ok ? 'System checks passed' : 'System needs attention'}</div>
+            <div className="cfg-row__sub">{data ? `Last checked ${new Date(data.checkedAt).toLocaleString()}` : 'Diagnostics are only visible to your signed-in account.'}</div>
+          </div>
+          <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void load()}>{busy ? 'Checking…' : 'Refresh'}</button>
+        </div>
+        {error && <div className="cfg-error cfg-error--inset" role="alert">{error}</div>}
+      </section>
+      {data && (
+        <>
+          <section className="cfg-section">
+            <div className="cfg-section__label">Runtime</div>
+            <div className="cfg-card">
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">Platform</div><div className="cfg-row__sub">{data.runtime.platform} · {data.runtime.architecture}</div></div><span className="cfg-chip">{data.runtime.nodeVersion}</span></div>
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">Server uptime</div><div className="cfg-row__sub">Time since the server process started</div></div><strong>{formatUptime(data.runtime.uptimeSeconds)}</strong></div>
+            </div>
+          </section>
+          <section className="cfg-section">
+            <div className="cfg-section__label">Hardware resources</div>
+            <div className="cfg-card">
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">CPU</div><div className="cfg-row__sub">{data.hardware.cpuCores} logical cores</div></div><span className="cfg-chip">Detected</span></div>
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">System memory</div><div className="cfg-row__sub">{formatBytes(memoryUsed)} used · {formatBytes(data.hardware.freeMemoryBytes)} available of {formatBytes(data.hardware.totalMemoryBytes)}</div></div><strong>{memoryPercent.toFixed(0)}%</strong></div>
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">App process memory</div><div className="cfg-row__sub">Resident {formatBytes(data.processMemory.residentBytes)} · heap {formatBytes(data.processMemory.heapUsedBytes)} / {formatBytes(data.processMemory.heapTotalBytes)}</div></div></div>
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">GPU acceleration</div><div className="cfg-row__sub">{data.hardware.gpuDetection === 'not_available_from_node_runtime' ? 'Not detected by the current server runtime; this is not proof that no GPU is installed.' : data.hardware.gpuDetection}</div></div></div>
+            </div>
+          </section>
+          <section className="cfg-section">
+            <div className="cfg-section__label">Services</div>
+            <div className="cfg-card">
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">Database</div><div className="cfg-row__sub">Local application database connectivity</div></div><span className="cfg-chip">{data.database.ok ? 'Healthy' : 'Unavailable'}</span></div>
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">xAI provider</div><div className="cfg-row__sub">Configured status only; credentials are never displayed</div></div><span className="cfg-chip">{data.providers.xaiConfigured ? 'Configured' : 'Not configured'}</span></div>
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">Composio</div><div className="cfg-row__sub">Connected-app integration configuration</div></div><span className="cfg-chip">{data.providers.composioConfigured ? 'Configured' : 'Not configured'}</span></div>
+              <div className="cfg-row"><div className="cfg-row__text"><div className="cfg-row__title">Orgo</div><div className="cfg-row__sub">Cloud computer integration configuration</div></div><span className="cfg-chip">{data.providers.orgoConfigured ? 'Configured' : 'Not configured'}</span></div>
+            </div>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 

@@ -227,9 +227,8 @@ configApi.post('/bots/:id/screen/reset', async (c) => {
   if (!comp?.orgoId || comp.status !== 'running') return c.json({ error: 'Wake this Bot computer first' }, 409);
   if (viewerCount(b.id) > 0) return c.json({ error: 'Close this Bot desktop viewer before resetting its browser.' }, 409);
   if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
-  await stopBotAndWait(b.id);
   try {
-    await terminateBotBrowser(user.id, b.id, true);
+    await stopBotAndWait(b.id, () => terminateBotBrowser(user.id, b.id, true));
     console.log(`[computer] reset default display for bot ${b.id}`);
     hub.emit(user.id, { type: 'computer', state: computerState(user.id) });
     return c.json({ ok: true, screenId: 'default' });

@@ -89,7 +89,6 @@ export type CardBody =
       toolkit?: string;
       toolkitName?: string;
       logo?: string;
-      args: unknown;
       status: 'pending' | 'allowed' | 'always' | 'denied' | 'expired';
     }
   | {

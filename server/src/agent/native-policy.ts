@@ -11,6 +11,11 @@ const READ_ONLY_NATIVE_TOOLS = new Set([
   'list_routines',
   'list_subagents',
   'stay_silent',
+  // These tools only ask the user or maintain internal task bookkeeping.
+  'ask_user',
+  'request_app_connection',
+  'create_task',
+  'update_task',
 ]);
 
 export type NativeToolDefaultMode = 'always_allow' | 'needs_approval';

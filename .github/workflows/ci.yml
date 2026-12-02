@@ -19,6 +19,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run test:policy -w server
+      - run: npm run test:approval-batch -w server
       - name: Audit production dependencies
         run: npm audit --audit-level=high
       - name: P0 regression tests

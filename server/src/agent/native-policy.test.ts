@@ -9,7 +9,7 @@ test('known read-only native tools do not require approval', () => {
     'list_event_triggers',
     'list_routines',
     'list_subagents',
-    'stay_silent',
+    'stay_silent', 'ask_user', 'request_app_connection', 'create_task', 'update_task',
   ]) assert.equal(nativeToolDefaultMode(name), 'always_allow', name);
 });
 
@@ -18,7 +18,7 @@ test('computer control, shell, browser, and state-changing tools require approva
     'computer_click', 'computer_type', 'computer_key', 'computer_scroll',
     'computer_drag', 'open_browser', 'save_file', 'shell', 'remember',
     'create_routine', 'create_event_routine', 'set_checkins', 'update_routine',
-    'delete_routine', 'create_task', 'update_task', 'send_to_bot',
+    'delete_routine', 'send_to_bot',
     'spawn_subagent', 'message_subagent', 'stop_subagent', 'create_group',
     'post_to_group', 'request_app_connection',
   ]) assert.equal(nativeToolDefaultMode(name), 'needs_approval', name);

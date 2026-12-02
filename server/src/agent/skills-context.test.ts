@@ -34,9 +34,9 @@ test('escapes HTML delimiters and JavaScript line separators in skill data', () 
   const formatted = formatSkillContext([{ name, body }]);
   const json = formatted.slice(formatted.indexOf('[\n'));
   assert.deepEqual(JSON.parse(json), [{ name, content: body }]);
-  assert.match(json, /\\\\u003c/);
-  assert.match(json, /\\\\u003e/);
-  assert.match(json, /\\\\u0026/);
-  assert.match(json, /\\\\u2028/);
-  assert.match(json, /\\\\u2029/);
+  assert.match(json, /\\u003c/);
+  assert.match(json, /\\u003e/);
+  assert.match(json, /\\u0026/);
+  assert.match(json, /\\u2028/);
+  assert.match(json, /\\u2029/);
 });

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/windows-portable-zip-launcher
+      - release/p0-test-integration
   pull_request:
     paths:
       - 'installer.bat'

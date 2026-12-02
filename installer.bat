@@ -43,29 +43,6 @@ if errorlevel 1 goto node_version_error
 :node_ready
 echo Using Node.js:
 node --version
-if not exist ".env" (
-  echo Creating your private local configuration from .env.example...
-  copy ".env.example" ".env" >nul
-  if errorlevel 1 (
-    echo ERROR: Could not create .env. Check that .env.example exists.
-    pause
-    exit /b 1
-  )
-  rem Production serves the web app from the API server, so OAuth returns to port 8787.
-  node -e "const fs=require('node:fs');const p='.env';let s=fs.readFileSync(p,'utf8');s=s.replace(/^APP_URL=http:\/\/localhost:5173(?=\s*(?:#|$))/m,'APP_URL=http://localhost:8787');fs.writeFileSync(p,s)"
-  if errorlevel 1 (
-    echo ERROR: Could not configure the local app URL.
-    pause
-    exit /b 1
-  )
-)
-echo Creating a session secret only if one is not already configured...
-node -e "const fs=require('node:fs');const c=require('node:crypto');const p='.env';let s=fs.readFileSync(p,'utf8');if(/^SESSION_SECRET=\s*(?:#.*)?$/m.test(s)){s=s.replace(/^SESSION_SECRET=\s*(?:#.*)?$/m,'SESSION_SECRET='+c.randomBytes(32).toString('hex'));fs.writeFileSync(p,s)}"
-if errorlevel 1 (
-  echo ERROR: Could not prepare .env. Your existing file was not replaced.
-  pause
-  exit /b 1
-)
 echo.
 echo Installing exact dependencies from package-lock.json...
 rem better-sqlite3 ships the Windows N-API binary; skip npm's implicit node-gyp rebuild.
@@ -90,12 +67,9 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Opening your private configuration file.
-echo Fill in XAI_API_KEY, COMPOSIO_API_KEY, ORGO_API_KEY and ORGO_WORKSPACE_ID.
-echo Keep this file private. Do not send it to anyone or upload it.
-start "" notepad.exe ".env"
 echo.
-echo Setup/build completed. After saving .env, double-click start.bat to launch.
+echo Setup/build completed. Double-click start.bat to launch.
+echo Provider credentials will be configured inside the running app.
 echo You only need to run installer.bat again when updating or repairing the installation.
 pause
 exit /b 0

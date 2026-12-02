@@ -10,6 +10,11 @@ function defaultDbPath(): string {
   return !fs.existsSync(current) && fs.existsSync(legacy) ? legacy : current;
 }
 
+function positiveInt(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+}
+
 function req(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`Missing env ${name}`);
@@ -41,7 +46,7 @@ export const env = {
   orgoRamGb: Number(process.env.ORGO_RAM_GB ?? 8),
   orgoCpu: Number(process.env.ORGO_CPU ?? 2),
   /** Hard cap for Bot-owned Orgo computers per user; avoids silently consuming workspace capacity. */
-  orgoMaxBotComputers: Math.max(1, Math.floor(Number(process.env.ORGO_MAX_BOT_COMPUTERS ?? 4))),
+  orgoMaxBotComputers: positiveInt(process.env.ORGO_MAX_BOT_COMPUTERS, 4),
   orgoResolution: process.env.ORGO_RESOLUTION ?? '1280x800x24',
   sessionSecret: req('SESSION_SECRET'),
   /**

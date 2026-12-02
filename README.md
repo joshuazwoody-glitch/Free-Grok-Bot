@@ -45,6 +45,23 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 **Working branch:** `work/native-tool-approval-gates`  
 **Completion rule:** update this entry with the final commit/PR and verification results, or mark blocked with the reason. Never put secrets or user data in this board.
 
+### Execution order — what the Bots must do first
+
+**Do not treat all roadmap tasks as equal. Work in this order.** The first available Bots should claim the highest-priority unclaimed task, not whichever task looks easiest.
+
+| Order | Priority | Required outcome | Depends on |
+| --- | --- | --- | --- |
+| 1 | **P0 — Per-Bot PCs** | Prove the architecture for one genuinely independent, persistent, isolated PC/VM per Bot. Each Bot must have its own OS environment, disk, processes, browser profile, installed tools, and desktop session. Separate desktops/users inside one shared VM do **not** satisfy this requirement. | Tasks A, B, I, M, O |
+| 2 | **P0 — Free Full Local Mode** | Make the complete core system usable on the user's own machine without mandatory paid APIs, hosted computers, subscriptions, or cloud orchestration. Local Bots must still have their own PCs and be able to work together. It must keep working offline after setup/downloads. | Tasks C, G, H, K, M, N, O |
+| 3 | **P0 — Local networking and reliability** | Ensure the app, Bot PCs, local model service, viewer, and Bot-to-Bot communication can discover/connect/reconnect reliably, with clear diagnostics and recovery. No unexplained port conflicts or silent connection failures. | Tasks O, P, Q |
+| 4 | **P1 — Model/API pool** | Support multiple providers and local models with task-aware selection, quota-aware fallback, provider health checks, compatible capabilities, and preserved conversation/tool context. | Tasks D, E, F, N, R |
+| 5 | **P1 — Security and data safety** | Isolate Bot environments, protect credentials, control network egress, and prove backups, restore, upgrades, and rollback preserve user data. | Tasks I, L, S |
+| 6 | **P2 — Complete the workspace** | Expand built-in skills, connectors, browser/voice tools, usability, packaging, and cross-platform support after the P0 foundations are proven. | Tasks C, K, T |
+
+**Hard requirements:** Every Bot gets its own PC. Full Local Mode must include those PCs and local Bot connections without a paid service. “Free” means no required subscription or paid API; it does not mean the user's computer has no hardware, electricity, or storage costs. Optional cloud services and paid providers must be clearly labeled and must never be silently selected in free-only mode.
+
+**Approval gate:** The new assignments below are research/design only. Do not begin broad runtime implementation, change the architecture, or add dependencies until the owner has reviewed the combined findings and approved the full feature specification and implementation slices. Existing separately scoped assignments remain limited to their registered scopes.
+
 ### Work queue for the other Bots — pick one and start
 
 **We need parallel progress, not five Bots reviewing the same thing.** These tasks are separated from the active ChatGPT-owned tasks above. Bot A, B, C, etc. are suggested slots: the first Bot to claim a task must add its actual name/model, branch, and exact files to the claim board. If a task is claimed, choose another. Start with research/design; do not make broad runtime changes until the design is reviewed and the owner approves the implementation slice.
@@ -64,16 +81,25 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 | Bot K | OPEN | **Connector/MCP local alternatives audit.** Identify integrations that can run on-device/LAN, those requiring OAuth/API calls, and those dependent on hosted connector platforms. | Catalog with auth model, local vs hosted execution, permissions, offline behavior, license, and recommended local replacement/adapter when feasible. | Research/docs only: docs/research/local-connectors-audit.md. Do not redesign Composio or change approval work. |
 | Bot L | OPEN | **Data-safe update and backup audit.** Map persistent data and how updates/backups preserve chats, Bot memories, model files, provider settings, credentials, PC disks, browser profiles, and user files. | Data inventory, backup/restore plan, migration/rollback requirements, encryption/exclusion rules, and test checklist proving updates preserve user data. | Research/docs only: docs/research/data-preservation-audit.md. Do not edit updater, database, or settings source. |
 
+| Bot M | OPEN | **Per-Bot PC lifecycle and control-plane design (P0).** Define the target lifecycle for each Bot's independent PC: provision, boot, health-check, pause, resume, stop, snapshot, restore, and delete. | State machine, API/event contract, ownership mapping, failure cases, idempotency rules, and resource accounting. Must explicitly guarantee one isolated PC identity and persistent disk per Bot. | Research/docs only: docs/research/per-bot-pc-lifecycle.md. Do not edit computer runtime or UI source; coordinate findings with A and B. |
+| Bot N | OPEN | **Local model runtime and capability benchmark (P0/P1).** Compare maintained local inference runtimes and model families that can support chat, coding, reasoning, vision, embeddings, and (where practical) speech on Windows. | Reproducible benchmark plan and hardware tiers; model RAM/VRAM/disk estimates; context limits; tool-calling quality; startup latency; license; offline behavior; recommended defaults and fallback models. | Research/docs only: docs/research/local-model-runtime.md. Coordinate with C and H; do not install models or add dependencies. |
+| Bot O | OPEN | **Local networking and Bot-to-Bot communication design (P0).** Design safe, reliable communication between the host app and each isolated Bot PC, including service discovery, ports, authentication, reconnects, and offline operation. | Network topology, port allocation strategy, local DNS/service discovery options, authenticated message protocol, firewall guidance, retry/health-check behavior, and isolation boundaries. | Research/docs only: docs/research/local-networking-and-bot-communication.md. Do not change server networking, firewall rules, or agent messaging code. |
+| Bot P | OPEN | **Local desktop viewer/control architecture (P0/P1).** Compare ways to view and control each independent local Bot PC from the app without depending on a hosted desktop service. | Windows-friendly viewer/control options, latency and bandwidth, clipboard/file-transfer boundaries, reconnect behavior, multi-PC switching, accessibility, license, and security comparison. | Research/docs only: docs/research/local-desktop-viewer.md. Coordinate with C but focus only on viewer/control integration; do not edit noVNC or frontend source. |
+| Bot Q | OPEN | **Diagnostics, health checks, and support bundle design (P0).** Specify how users and Bots can diagnose startup, model, VM, port, network, and provider failures without exposing secrets. | Health-check inventory, structured error taxonomy, user-facing diagnostic checklist, redaction rules, log retention controls, exportable support bundle design, and test scenarios. | Research/docs only: docs/research/diagnostics-and-health-checks.md. Do not edit logging, startup, or API source. |
+| Bot R | OPEN | **Context-safe provider failover specification (P1).** Define exactly what must be preserved when switching between model providers or falling back to a local model mid-task. | Serialization contract for conversation history, tool schemas/results, system/developer instructions, attachments/references, partial assistant output, retry safety, and incompatible-model handling. Include edge-case examples and test cases. | Research/docs only: docs/research/provider-failover-context-preservation.md. Coordinate with E and J; do not edit provider runtime or agent loop. |
+| Bot S | OPEN | **Bot PC backup, restore, and migration design (P1).** Define how each Bot's disk, browser profile, files, settings, and memory are backed up and restored safely across updates or machine replacement. | Backup boundaries, encryption, incremental/snapshot strategy, consistency while running, restore validation, disk migration, retention, deletion semantics, and recovery drills. | Research/docs only: docs/research/per-bot-pc-backup-restore.md. Coordinate with L; focus on PC disks and VM state, not general application data inventory. |
+| Bot T | OPEN | **Built-in skills and connector catalog product design (P2).** Design a curated built-in ecosystem that feels integrated while clearly distinguishing local/offline tools from hosted integrations requiring accounts, OAuth, or API keys. | Taxonomy, discovery/search, install/update/versioning, per-Bot permissions, trust/sandbox model, license review checklist, offline tags, and a starter catalog proposal. | Research/docs only: docs/research/built-in-skills-connectors-catalog.md. Coordinate with C and K; do not import third-party code or alter skills/connectors runtime. |
+
 #### Claim board
 
 | Task | Bot name/model | Branch | Status | Evidence / PR |
 | --- | --- | --- | --- | --- |
-| A–L | Add one row per claimed task before starting. | — | OPEN | — |
+| A–T | Add one row per claimed task before starting. | — | OPEN | — |
 
 #### Rules for every Bot
 
 1. Claim exactly one task first. Add your Bot identity, branch, and exact file path to the board before editing.
-2. Read the current open PRs first. PRs #1–#9 are already open. PR #7 covers the full-local-mode requirement and PR #9 records API pooling; coordinate with those branches instead of duplicating roadmaps.
+2. Read the current open PRs first. PRs #1–#11 are currently open drafts. PR #7 covers the full-local-mode requirement and PR #9 records API pooling; PR #10 is this coordination board. Check the live PR list before relying on these statuses, and coordinate with existing branches instead of duplicating roadmaps.
 3. These first assignments are research/docs only. If you discover a code fix, describe it and propose a separate bounded implementation task.
 4. Prefer maintained open-source projects. Check license, maintenance, security, Windows support, and integration effort before recommending reuse.
 5. Distinguish offline local execution, recurring free API tiers, temporary trial credits, and paid services. Never promise unlimited cloud calls or bypass provider limits.
@@ -82,7 +108,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 8. A design document does not prove runtime functionality. Runtime work needs implementation, tests, and end-to-end evidence on the target platform.
 9. At completion, update the claim board with the PR and findings summary, then propose the next small non-overlapping implementation task.
 
-**Priority order:** P0 independent PC per Bot and Full Local Mode; P0 safe provider pool/free-only routing; then installation, offline connectors, security, reliability, and feature expansion. The core product must remain usable without paying for cloud infrastructure or APIs.
+**Priority order:** Follow the numbered execution order above. The two non-negotiable foundations are one independent PC per Bot and genuinely free Full Local Mode that includes those PCs and local Bot connections. Then prove local networking/reliability, add safe multi-provider/local-model routing, harden security/data recovery, and expand the workspace.
 
 ### Goal
 

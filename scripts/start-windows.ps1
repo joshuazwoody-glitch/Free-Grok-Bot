@@ -33,11 +33,12 @@ if (Test-Path $pidFile) {
 }
 
 $node = (Get-Command node.exe -ErrorAction Stop).Source
-$proc = Start-Process -FilePath $node -ArgumentList @('--env-file=.env', 'server/dist/index.js') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-Start-Sleep -Seconds 2
+$proc = Start-Process -FilePath $node -ArgumentList @('--env-file-if-exists=.env', 'server/dist/index.js') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+Start-Sleep -Seconds 3
 $running = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
 if (-not $running) {
-  throw "Server exited during startup. Check .runtime/server-error.log and .runtime/server.log."
+  $detail = if (Test-Path $stderr) { (Get-Content $stderr -Raw).Trim() } else { 'No startup error log was produced.' }
+  throw "Server exited during startup. $detail"
 }
 $metadata = [ordered]@{ pid = $proc.Id; startTimeTicks = $running.StartTime.ToUniversalTime().Ticks }
 $metadata | ConvertTo-Json | Set-Content -Path $pidFile -Encoding UTF8

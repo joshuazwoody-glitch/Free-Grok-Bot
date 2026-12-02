@@ -61,3 +61,31 @@ test('authenticated Bot API lookup rejects missing sessions and cross-tenant Bot
   const foreign = await app.request('/private/bots/bot-' + userB, { headers: { cookie: 'teammates_session=session-a' } });
   assert.equal(foreign.status, 404);
 });
+
+test('config router authenticates every route and hides another tenant Bot', async () => {
+  const { configApi } = await import('../routes-config.js');
+  const now = Date.now();
+  const userA = 'tenant-a-config';
+  const userB = 'tenant-b-config';
+  for (const id of [userA, userB]) {
+    db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(id, id + '@example.test', id, now);
+    db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run('bot-' + id, id, id, now, now);
+  }
+  db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES (?,?,?,?)').run('config-session-a', userA, now, now + 60_000);
+
+  const unregistered = await configApi.request('/future-admin-route');
+  assert.equal(unregistered.status, 401);
+
+  const unauthenticated = await configApi.request('/bots/bot-' + userA + '/settings');
+  assert.equal(unauthenticated.status, 401);
+
+  const own = await configApi.request('/bots/' + 'bot-' + userA + '/settings', {
+    headers: { cookie: 'teammates_session=config-session-a' },
+  });
+  assert.equal(own.status, 200);
+
+  const foreign = await configApi.request('/bots/' + 'bot-' + userB + '/settings', {
+    headers: { cookie: 'teammates_session=config-session-a' },
+  });
+  assert.equal(foreign.status, 404);
+});

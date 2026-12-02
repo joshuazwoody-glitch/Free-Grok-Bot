@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { db, now } from './db.js';
 import { env } from './env.js';
 import { newId } from './lib/ids.js';
+import { parseBoundedInteger, parsePositiveSafeInteger } from './lib/query-params.js';
 import { hub } from './lib/hub.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
 import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
@@ -213,8 +214,9 @@ api.post('/bots/:id/read', (c) => {
 api.get('/bots/:id/rows', (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  const beforeSeq = c.req.query('beforeSeq') ? Number(c.req.query('beforeSeq')) : undefined;
-  return c.json({ generation: b.generation, rows: listRows(b.id, { beforeSeq, limit: Number(c.req.query('limit') ?? 200) }) });
+  const beforeSeq = parsePositiveSafeInteger(c.req.query('beforeSeq'));
+  const limit = parseBoundedInteger(c.req.query('limit'), 200, 1, 500)!;
+  return c.json({ generation: b.generation, rows: listRows(b.id, { beforeSeq, limit }) });
 });
 
 api.post('/bots/:id/messages', async (c) => {
@@ -375,7 +377,8 @@ api.get('/apps', async (c) => {
   if (category) items = items.filter((t) => t.categories.some((x) => x.toLowerCase() === category.toLowerCase()));
   const categories = [...new Set(all.flatMap((t) => t.categories))].sort();
   const connectedApps = all.filter((t) => connected.has(t.slug)).map((t) => ({ ...t, connected: true }));
-  return c.json({ apps: items.slice(0, Number(c.req.query('limit') ?? 120)), connected: [...connected], connectedApps, categories, total: items.length });
+  const limit = parseBoundedInteger(c.req.query('limit'), 120, 1, 120)!;
+  return c.json({ apps: items.slice(0, limit), connected: [...connected], connectedApps, categories, total: items.length });
 });
 
 api.post('/apps/:slug/connect', async (c) => {

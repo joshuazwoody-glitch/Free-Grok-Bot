@@ -10,7 +10,11 @@ export function readCookieValue(header: string | undefined, name: string): strin
   try { return decodeURIComponent(part.slice(prefix.length)); } catch { return undefined; }
 }
 
-/** Prefer the current cookie; fall back to the legacy name only if current is absent or malformed. */
+/** Prefer current auth. A present-but-malformed current cookie must not downgrade to legacy auth. */
 export function readSessionCookie(header: string | undefined, currentName: string, legacyName: string): string | undefined {
-  return readCookieValue(header, currentName) ?? readCookieValue(header, legacyName);
+  if (!header) return undefined;
+  const currentPrefix = `${currentName}=`;
+  const currentPresent = header.split(/;\s*/).some((entry) => entry.startsWith(currentPrefix));
+  if (currentPresent) return readCookieValue(header, currentName);
+  return readCookieValue(header, legacyName);
 }

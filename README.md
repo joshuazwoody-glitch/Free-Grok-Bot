@@ -24,6 +24,34 @@ Give a Bot a job, connect the apps it needs, and follow its work in chat. Each B
 
 Orgo Teammates is a self-hosted runtime for these AI teammates that you can run and modify yourself. You bring your own API keys; conversations, settings, and agent state live in a local SQLite database.
 
+## Highest-priority engineering orders (owner-directed)
+
+These are the current owner-directed priorities and the source of truth for autonomous engineering work. Follow this order, register each bounded assignment in the coordination table below before coding, avoid overlapping active PR scopes, and continue to the next unfinished item after opening a draft PR. Do not stop while material work remains. Do not merge PRs without explicit owner approval.
+
+### Critical — complete in this order
+
+1. **Real per-Bot isolation (highest priority).** Bots must not share a root Linux VM, filesystem, Chrome profile, browser process, or logged-in session. Implement one isolated persistent computer/VM/container per autonomous Bot, with Bot-scoped provisioning, storage, viewer routing, process lifecycle, and cleanup. Fail closed when provider capacity is unavailable; never fall back to a shared VM. Preserve existing shared-VM data until an explicit migration plan is approved.
+2. **Race-free screen/computer allocation.** Serialize allocation, enforce database uniqueness, never evict an active Bot, and clean up released resources. Draft PR #33 is only a partial mitigation: it prevents screen lease collisions/eviction but does not provide isolation. Verify its tests and typecheck/build.
+3. **Safe fresh-conversation and deletion lifecycle.** Clearing a conversation or deleting a Bot/subagent must stop and await its queued/running work before clearing/deleting state. Terminate its browser/Chrome processes and release its computer resources so stale tool results, browser sessions, or processes cannot leak into another conversation or Bot.
+4. **Complete approval disclosure.** Every action in a batched Composio approval request must be visible to the user before approval. Never truncate or hide actions while allowing the whole batch to be approved; add regression tests for large batches and displayed-vs-approved action identity.
+
+### Important secondary bugs — after the critical items
+
+5. **Frontend conversation-generation race.** Prevent an old history response from overwriting a newly cleared or newly selected conversation. Use generation/request identity and regression tests.
+6. **Speech-to-text upload limit.** Enforce the 25 MB upload limit while streaming/reading the request, before buffering or parsing the entire upload. Return a clear client error and test boundary/oversize cases.
+7. **Bounded SSE queues.** Add per-client queue limits and a deliberate slow-consumer policy (drop/coalesce or disconnect as appropriate); ensure memory remains bounded and test slow clients.
+8. **Suspend safety.** Manual computer suspension must respect active work and must not interrupt a running tool/job. Coordinate with the per-Bot lifecycle and locking model.
+9. **Runtime Bot-settings validation.** Validate all Bot settings at the server boundary with explicit schemas, reject invalid/unknown values, and add tests.
+10. **Group membership validation.** Validate the deduplicated member set; reject groups with fewer than two distinct real members after deduplication.
+11. **Rate limits and request validation.** Add appropriate per-user/IP limits and robust validation to exposed endpoints, alongside existing request-body limits.
+12. **Regression tests and CI.** Add meaningful tests for isolation, allocation races, lifecycle cleanup, approval disclosure, frontend races, upload limits, SSE backpressure, suspend safety, settings, and group membership. Ensure CI runs tests, typecheck, and build; report actual results, never assumed results.
+
+### Security posture and acceptance criteria
+
+The current architecture is **not production-ready** until real Bot isolation, race-free allocation, and queue-safe cleanup are implemented and verified. Separate screens are not isolation. Preserve the existing strengths: loopback-by-default, CSRF protection, HTTP-only cookies, ownership checks, parameterized SQL, and basic approval gating. Preserve the functional core agent loop (serialization, streaming, memory, and tools) while hardening its boundaries.
+
+For every task: inspect current main and open PRs first; claim scope in this README before coding; add focused regression tests; run relevant tests/typecheck/build when execution is available; record exact commands and truthful results; open a draft PR; update this README with the PR and remaining risks. Never claim tests passed unless actually run. Never merge without explicit owner approval.
+
 ## Product vision and planning board
 
 > **Status: active implementation.** This section is the shared thought board for the owner and every AI bot working in this repository. The owner authorized implementation on 2026-12-02. Follow the scoped assignments below, claim new work here before editing, and do not duplicate another Bot's task.

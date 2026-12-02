@@ -7,7 +7,7 @@ The Windows package is a portable folder, not an EXE installer.
 1. Download and extract the ZIP to a folder you control (for example, Documents\\Free-Grok-Bot). Do not run scripts from inside the ZIP preview.
 2. Double-click `installer.bat` once. It checks for Node.js 22.22.3 or newer, offers to install/update Node.js LTS through Windows Package Manager (winget), installs locked npm dependencies, runs typecheck, and builds the app.
 3. Double-click `start.bat`. The app opens at http://localhost:8787 without asking you to edit `.env`.
-4. Sign in, open Settings → General, and enter your Grok (xAI) API key. Add Composio and Orgo credentials only if you want connected apps or Bot computers. Save; the keys take effect immediately.
+4. Use the local email sign-in option (it creates a local profile only; it does not send an email), open Settings → General, and enter your Grok (xAI) API key. Add Composio and Orgo credentials only if you want connected apps or Bot computers. Save; the keys take effect immediately.
 
 ## Every later launch
 

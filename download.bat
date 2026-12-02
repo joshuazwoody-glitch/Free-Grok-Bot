@@ -11,9 +11,10 @@ where node >nul 2>nul
 if errorlevel 1 goto install_node
 for /f "tokens=1 delims=." %%V in ('node -p "process.versions.node.split('.')[0]" 2^>nul') do set NODE_MAJOR=%%V
 if not defined NODE_MAJOR goto install_node
-if %NODE_MAJOR% GEQ 22 goto node_ready
+node -e "const [a,b,c]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&(b>22||(b===22&&c>=3)))?0:1)"
+if not errorlevel 1 goto node_ready
 
-echo Node.js %NODE_MAJOR% is installed, but version 22 or newer is required.
+echo Node.js %NODE_MAJOR% is installed, but version 22.22.3 or newer is required.
 :install_node
 where winget >nul 2>nul
 if errorlevel 1 (
@@ -37,7 +38,8 @@ if errorlevel 1 (
 )
 for /f "tokens=1 delims=." %%V in ('node -p "process.versions.node.split('.')[0]" 2^>nul') do set NODE_MAJOR=%%V
 if not defined NODE_MAJOR goto node_version_error
-if %NODE_MAJOR% LSS 22 goto node_version_error
+node -e "const [a,b,c]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&(b>22||(b===22&&c>=3)))?0:1)"
+if errorlevel 1 goto node_version_error
 :node_ready
 echo Using Node.js:
 node --version
@@ -97,7 +99,7 @@ echo You only need to run download.bat again when updating or repairing the inst
 pause
 exit /b 0
 :node_version_error
-echo ERROR: Node.js 22 or newer is required. Install it from https://nodejs.org/en/download
+echo ERROR: Node.js 22.22.3 or newer is required. Install it from https://nodejs.org/en/download
 start "" "https://nodejs.org/en/download"
 pause
 exit /b 1

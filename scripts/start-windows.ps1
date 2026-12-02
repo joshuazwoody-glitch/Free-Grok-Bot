@@ -1,3 +1,4 @@
+param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $runtime = Join-Path $root '.runtime'
@@ -22,7 +23,7 @@ if (Test-Path $pidFile) {
     if ($existing -and $existing.StartTime.ToUniversalTime().Ticks -eq [long]$saved.startTimeTicks) {
       $null = Get-AppProcess ([int]$saved.pid)
       Write-Host "Free Grok Bot is already running (PID $($saved.pid))."
-      Start-Process 'http://localhost:8787'
+      if (-not $NoBrowser) { if (-not $NoBrowser) { Start-Process 'http://localhost:8787' } }
       exit 0
     }
   } catch {

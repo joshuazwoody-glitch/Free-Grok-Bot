@@ -49,6 +49,13 @@ if not exist ".env" (
     pause
     exit /b 1
   )
+  rem Production serves the web app from the API server, so OAuth returns to port 8787.
+  node -e "const fs=require('node:fs');const p='.env';let s=fs.readFileSync(p,'utf8');s=s.replace(/^APP_URL=http:\/\/localhost:5173\s*$/m,'APP_URL=http://localhost:8787');fs.writeFileSync(p,s)"
+  if errorlevel 1 (
+    echo ERROR: Could not configure the local app URL.
+    pause
+    exit /b 1
+  )
 )
 echo Creating a session secret only if one is not already configured...
 node -e "const fs=require('node:fs');const c=require('node:crypto');const p='.env';let s=fs.readFileSync(p,'utf8');if(/^SESSION_SECRET=\s*(?:#.*)?$/m.test(s)){s=s.replace(/^SESSION_SECRET=\s*(?:#.*)?$/m,'SESSION_SECRET='+c.randomBytes(32).toString('hex'));fs.writeFileSync(p,s)}"

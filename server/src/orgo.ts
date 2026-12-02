@@ -9,6 +9,7 @@ export class OrgoError extends Error {
 }
 
 async function call<T = any>(method: string, path: string, body?: unknown, opts: { timeoutMs?: number; headers?: Record<string, string> } = {}): Promise<T> {
+  if (!env.orgoKey || !env.orgoWorkspaceId) throw new Error('Bot computers are not configured yet. Open Settings → General and add your Orgo API key and workspace ID.');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 120_000);
   try {

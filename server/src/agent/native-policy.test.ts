@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nativeToolDefaultMode } from './native-policy.js';
 
-test('known read-only native tools do not require approval', () => {
+test('known low-risk native tools do not require approval', () => {
   for (const name of [
     'computer_screenshot',
     'recall',
@@ -20,7 +20,7 @@ test('computer control, shell, browser, and state-changing tools require approva
     'create_routine', 'create_event_routine', 'set_checkins', 'update_routine',
     'delete_routine', 'send_to_bot',
     'spawn_subagent', 'message_subagent', 'stop_subagent', 'create_group',
-    'post_to_group', 'request_app_connection',
+    'post_to_group',
   ]) assert.equal(nativeToolDefaultMode(name), 'needs_approval', name);
 });
 

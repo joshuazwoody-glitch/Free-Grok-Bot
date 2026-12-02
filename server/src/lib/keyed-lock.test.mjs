@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withKeyedLock } from './keyed-lock.js';
 
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => { resolve = r; });
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
   return { promise, resolve };
 };
 
 test('serializes overlapping work for the same key', async () => {
-  const gate = deferred<void>();
-  const order: string[] = [];
+  const gate = deferred();
+  const order = [];
   const first = withKeyedLock('user-a', async () => {
     order.push('first:start');
     await gate.promise;
@@ -25,7 +25,7 @@ test('serializes overlapping work for the same key', async () => {
 });
 
 test('allows different keys to proceed concurrently', async () => {
-  const gate = deferred<void>();
+  const gate = deferred();
   let secondStarted = false;
   const first = withKeyedLock('user-a', () => gate.promise);
   const second = withKeyedLock('user-b', () => { secondStarted = true; });

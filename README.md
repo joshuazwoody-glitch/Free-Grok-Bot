@@ -164,7 +164,7 @@ Each autonomous Bot has its own persistent Orgo computer. Computers are provisio
 
 ### 1. Get the project
 
-Install **Node.js 22.22 or newer**, then:
+Install **Node.js 22.22.3 or newer**, then:
 
 ```bash
 git clone https://github.com/joshuazwoody-glitch/Free-Grok-Bot.git

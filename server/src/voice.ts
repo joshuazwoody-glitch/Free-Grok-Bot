@@ -394,7 +394,7 @@ voiceApi.post('/end', async (c) => {
 
   // Summarise in the background and rewrite the row.
   summarizeCall(bot.name, lines, call.tasks)
-    .then((summary) => { if (summary) updateRow(bot.id, row.seq, callEvent(`${base}. ${summary}`, { ...record, summary })); })
+    .then((summary) => { if (summary) updateRow(bot.id, row.seq, callEvent(`${base}. ${summary}`, { ...record, summary }), row.generation); })
     .catch((e) => console.warn('[voice] call summary failed:', e?.message));
   return c.json({ ok: true, seq: row.seq });
 });

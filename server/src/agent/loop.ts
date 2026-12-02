@@ -10,6 +10,7 @@ import { systemPrompt } from './prompt.js';
 import { repairHistory } from './history.js';
 import { maybeCompact, noteUsage } from './memory.js';
 import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
+import { BotQueue } from './bot-queue.js';
 
 const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 
@@ -34,32 +35,37 @@ const KEEP_IMAGES = 3;
 
 // ---------- per-bot serial queue ----------
 
-const queues = new Map<string, Promise<void>>();
+const botQueue = new BotQueue();
 const aborts = new Map<string, AbortController>();
 
 export function enqueue(botId: string, trigger: Trigger) {
-  const prev = queues.get(botId) ?? Promise.resolve();
-  const next = prev.then(() => runTurn(botId, trigger)).catch((e) => console.error('[agent] turn failed', botId, e));
-  queues.set(botId, next);
-  next.finally(() => { if (queues.get(botId) === next) queues.delete(botId); });
+  botQueue.enqueue(botId, () => runTurn(botId, trigger), (e) => console.error('[agent] turn failed', botId, e));
 }
 
+/** Cancel active model work and invalidate queued turns. */
 export function interrupt(botId: string) {
+  botQueue.cancelQueued(botId);
   aborts.get(botId)?.abort();
 }
 
-/** Run a job in the bot's serial queue, after any running turn (e.g. a manual compaction). */
-export function runInBotQueue<T>(botId: string, job: () => Promise<T>): Promise<T> {
-  const prev = queues.get(botId) ?? Promise.resolve();
-  const result = prev.then(job);
-  const next = result.then(() => {}, () => {});
-  queues.set(botId, next);
-  next.finally(() => { if (queues.get(botId) === next) queues.delete(botId); });
-  return result;
+/** Stop accepting work, cancel queued turns, abort the active turn, and drain the queue. */
+export async function stopBotAndWait(botId: string): Promise<void> {
+  await botQueue.stopAndDrain(botId, () => aborts.get(botId)?.abort());
 }
 
-export const isBotBusy = (botId: string) => queues.has(botId);
+/** Re-enable a Bot after a completed fresh-conversation operation. */
+export function resumeBot(botId: string) {
+  botQueue.resume(botId);
+}
 
+export const isBotStopping = (botId: string) => botQueue.isStopping(botId);
+
+/** Run a job in the bot's serial queue, after any running turn (e.g. a manual compaction). */
+export function runInBotQueue<T>(botId: string, job: () => Promise<T>): Promise<T> {
+  return botQueue.run(botId, job);
+}
+
+export const isBotBusy = (botId: string) => botQueue.isBusy(botId);
 function enqueueBotMessage(fromBotId: string, toBotId: string, text: string, depth: number) {
   const from = getBotRow(fromBotId);
   appendRow(toBotId, 'message', { type: 'message', role: 'user', text, from: { kind: 'bot', id: fromBotId, name: from.name } });

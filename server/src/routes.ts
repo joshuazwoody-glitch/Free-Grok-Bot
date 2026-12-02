@@ -7,7 +7,7 @@ import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
 import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
-import { enqueue, interrupt, resolveApproval } from './agent/loop.js';
+import { enqueue, interrupt, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
 import { computerState, ensureComputer, refreshComputer, suspendComputer } from './computer.js';
 import { orgo } from './orgo.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
@@ -181,13 +181,15 @@ api.patch('/bots/:id', async (c) => {
   return c.json({ bot: getBot(b.id) });
 });
 
-api.delete('/bots/:id', (c) => {
-  const b = ownBot(c.get('user').id, c.req.param('id'));
+api.delete('/bots/:id', async (c) => {
+  const userId = c.get('user').id;
+  const b = ownBot(userId, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
+  await stopBotAndWait(b.id);
   for (const r of listRoutines(b.id)) unscheduleRoutine(r.id);
   db.prepare('DELETE FROM screens WHERE bot_id=?').run(b.id);
   db.prepare('DELETE FROM bots WHERE id=?').run(b.id);
-  hub.emit(c.get('user').id, { type: 'roster' });
+  hub.emit(userId, { type: 'roster' });
   return c.json({ ok: true });
 });
 
@@ -220,6 +222,7 @@ api.get('/bots/:id/rows', (c) => {
 api.post('/bots/:id/messages', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
+  if (isBotStopping(b.id)) return c.json({ error: 'Bot is stopping; retry shortly.' }, 409);
   const { text } = await c.req.json<{ text: string }>();
   if (!text?.trim()) return c.json({ error: 'empty' }, 400);
   const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim() });
@@ -237,13 +240,17 @@ api.post('/bots/:id/interrupt', (c) => {
   return c.json({ ok: true });
 });
 
-api.post('/bots/:id/fresh', (c) => {
+api.post('/bots/:id/fresh', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  interrupt(b.id);
-  clearConversation(b.id);
-  emitBot(b.id);
-  return c.json({ ok: true });
+  await stopBotAndWait(b.id);
+  try {
+    clearConversation(b.id);
+    emitBot(b.id);
+    return c.json({ ok: true });
+  } finally {
+    resumeBot(b.id);
+  }
 });
 
 api.post('/approvals/:id', async (c) => {

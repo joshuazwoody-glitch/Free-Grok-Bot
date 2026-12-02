@@ -53,10 +53,10 @@ function setEnvValue(source: string, key: string, value: string): string {
 configApi.post('/providers/configure', async (c) => {
   const body = await c.req.json<{ xaiKey?: string; composioKey?: string; orgoKey?: string; orgoWorkspaceId?: string }>().catch(() => ({}));
   const values = {
-    xaiKey: String(body.xaiKey ?? '').trim(),
-    composioKey: String(body.composioKey ?? '').trim(),
-    orgoKey: String(body.orgoKey ?? '').trim(),
-    orgoWorkspaceId: String(body.orgoWorkspaceId ?? '').trim(),
+    xaiKey: String(body.xaiKey ?? env.xaiKey).trim(),
+    composioKey: String(body.composioKey ?? env.composioKey).trim(),
+    orgoKey: String(body.orgoKey ?? env.orgoKey).trim(),
+    orgoWorkspaceId: String(body.orgoWorkspaceId ?? env.orgoWorkspaceId).trim(),
   };
   if (!values.xaiKey || values.xaiKey.length > 4096 || /[\r\n]/.test(values.xaiKey)) return c.json({ error: 'Enter a valid Grok (xAI) API key.' }, 400);
   for (const [label, value] of [['Composio key', values.composioKey], ['Orgo key', values.orgoKey], ['Orgo workspace ID', values.orgoWorkspaceId]] as const) {

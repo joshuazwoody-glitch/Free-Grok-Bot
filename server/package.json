@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:p0": "node --import tsx --test src/agent/bot-queue.test.ts src/computer-capacity.test.ts src/computer.test.mjs",
-    "test:computer-capacity": "node --import tsx --test src/computer-capacity.test.ts"
+    "test:computer-capacity": "node --import tsx --test src/computer-capacity.test.ts",
+    "test:vnc-origin": "node --import tsx --test src/vnc-origin.test.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",

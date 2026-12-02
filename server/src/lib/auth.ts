@@ -4,6 +4,7 @@ import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { token } from './ids.js';
 import type { User } from '../types.js';
+import { sessionTokenFromCookieHeader } from './session-cookie.js';
 
 const COOKIE = 'teammates_session';
 /** Session cookie name before the rename; still accepted so existing sign-ins survive the upgrade. */
@@ -44,7 +45,9 @@ export function userFromCookieHeader(cookieHeader: string | undefined): User | n
 }
 
 export const requireUser: MiddlewareHandler<AuthVars> = async (c, next) => {
-  const u = userFromToken(getCookie(c, COOKIE) ?? getCookie(c, LEGACY_COOKIE));
+  // Parse the raw header with a defensive decoder. Hono's cookie decoder can throw on malformed
+  // percent-encoding; this path also protects the VNC upgrade handler which has no Hono context.
+  const u = userFromCookieHeader(c.req.header('cookie'));
   if (!u) return c.json({ error: 'unauthenticated' }, 401);
   c.set('user', u);
   await next();

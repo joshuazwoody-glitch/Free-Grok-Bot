@@ -10,3 +10,10 @@ export function parseBoundedInteger(
   if (!Number.isSafeInteger(parsed)) return fallback;
   return Math.min(max, Math.max(min, parsed));
 }
+
+/** Parse an optional cursor without coercing invalid or non-positive values to a boundary. */
+export function parsePositiveSafeInteger(value: string | undefined): number | undefined {
+  if (value === undefined || !/^\d+$/.test(value)) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}

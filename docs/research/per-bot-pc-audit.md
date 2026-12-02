@@ -244,7 +244,7 @@ Keep secrets (guest enrollment tokens, hypervisor credentials, disk encryption k
 
 Recommended lifecycle:
 
-1. **Bot created:** create the Bot record only; do not block chat while a PC is provisioned.
+1. **Bot created:** create the Bot record and assign its unique PC identity and persistent disk immediately; the VM may remain powered off.
 2. **PC requested:** control plane creates a durable PC intent with a stable idempotency key scoped to Bot ID.
 3. **Provision:** allocate VM and persistent disk; apply safe resource defaults; attach private network; create guest identity.
 4. **Enroll:** boot guest, verify guest agent identity and protocol version, register heartbeat.
@@ -275,9 +275,10 @@ The host should treat VM lifecycle as an idempotent state machine. Repeated crea
 
 ### Phase 2 — provision isolated PCs
 
-- Provision a separate VM and persistent disk for each agent Bot on first computer use (or an explicit “create PC” action).
-- Start with one Bot PC at a time; enforce hardware-aware resource limits and a clear capacity warning.
-- Keep text chat functional if a PC cannot be provisioned.
+- Assign a separate VM identity and persistent disk to every agent Bot at Bot creation; never wait until first computer use to give it a PC identity.
+- The guest OS image can be installed and the VM booted in the background or on first use, but the durable PC assignment and disk must already exist.
+- Start with one Bot PC booting at a time; enforce hardware-aware resource limits and a clear capacity warning. If disk/host capacity prevents assignment, show an explicit provisioning-blocked state; do not substitute a shared PC.
+- Keep text chat functional if a PC cannot boot.
 - Give hidden subagents the same independent-PC semantics if they need computer tools.
 
 ### Phase 3 — move Bot data safely

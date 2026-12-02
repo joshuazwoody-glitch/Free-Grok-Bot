@@ -29,6 +29,7 @@ jobs:
       - run: npm run test:computer-capacity -w server
       - run: npm run test:vnc-origin -w server
       - run: npm run test:store-generation -w server
+      - run: npm run test:session-cookie -w server
       - name: Typecheck
         run: npm run typecheck > typecheck.log 2>&1 || { cat typecheck.log; exit 1; }
       - uses: actions/upload-artifact@v4

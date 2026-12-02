@@ -61,6 +61,15 @@ CREATE TABLE IF NOT EXISTS bots (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bot_computers (
+  bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  orgo_id TEXT UNIQUE,
+  status TEXT NOT NULL DEFAULT 'absent',
+  error TEXT,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bot_computers_user ON bot_computers(user_id);
 CREATE TABLE IF NOT EXISTS rows (
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
   generation INTEGER NOT NULL,

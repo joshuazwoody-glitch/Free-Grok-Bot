@@ -26,7 +26,7 @@ Orgo Teammates is a self-hosted runtime for these AI teammates that you can run 
 
 ## Product vision and planning board
 
-> **Status: planning only. Do not begin implementation, refactoring, dependency changes, or UI changes until the project owner explicitly says to start building.** This section is the shared thought board for the owner and the other AI bots reviewing this repository.
+> **Status: active implementation.** This section is the shared thought board for the owner and every AI bot working in this repository. The owner authorized implementation on 2026-12-02. Follow the scoped assignments below, claim new work here before editing, and do not duplicate another Bot's task.
 
 ### Active implementation assignments
 
@@ -88,21 +88,24 @@ A major requirement is a rich, built-in ecosystem inspired by the skills, librar
 - Include cancellation, timeouts, retries with limits, error reporting, and recovery from interrupted tasks.
 - Treat skills, imported instructions, connector output, and web content as untrusted input; do not let them override platform security rules.
 
-### Instructions for AI bots reviewing this repository
+### Instructions for all AI bots working in this repository
 
-For now, **review and report only**. Do not edit code, install packages, change dependencies, create migrations, or push implementation changes.
+Implementation is authorized for the bounded assignments registered above. For every new task, first add an assignment here with an owner, exact files, acceptance criteria, and test plan. Do not edit files owned by another active task.
 
-Each reviewing bot should:
-- Inspect the existing architecture and identify what already exists versus what is missing.
-- Map current skills, tools, connectors, model providers, local/cloud execution, computer use, memory, scheduling, installation, and update behavior to the vision above.
-- Identify reusable open-source libraries and standards, checking licenses, maintenance, platform support, security, and whether they can be embedded or integrated cleanly.
-- Flag duplicate systems, architectural conflicts, major risks, costs, and features that depend on external accounts or paid services.
-- Return a prioritized proposal with dependencies, acceptance criteria, and questions that need the owner's decision.
-- Avoid claiming a feature works unless it has been tested and the test evidence is stated.
+Each Bot should:
+- Read this board and inspect open PRs/branches before choosing work.
+- Claim one distinct task here before editing; use a separate branch and keep the scope small.
+- Inspect existing architecture and prefer maintained open-source projects/libraries over writing replacements. Check license compatibility, maintenance, platform support, security, and integration cost before adopting anything.
+- Reuse existing patterns and avoid duplicate systems or unnecessary dependencies.
+- Add focused regression tests for behavior changes and run the relevant tests, typecheck, and build when possible.
+- Report the exact commit/PR, files changed, commands run, results, and anything still unverified.
+- Never claim a feature works unless test evidence supports it.
+
+Bots without an active assignment may review the architecture and open PRs, research a non-overlapping feature, or propose a new bounded task. Do not push changes until that task is registered here.
 
 ### Decisions still open
 
-The owner has not yet approved a final feature scope, architecture, provider list, local/cloud design, permission model, or implementation plan. Treat every item above as a product goal to evaluate, not authorization to start building. The next phase is to compare the bots' repository reviews, settle the decisions, and create a complete implementation checklist. Only then will implementation begin.
+The owner has approved the product direction and the specific implementation assignments listed above, but has not approved every architectural detail or the full roadmap. Treat unassigned roadmap items as goals to research and propose, not blanket authorization for broad rewrites. Continue with the registered scoped tasks, compare findings, and get owner approval before expanding scope.
 
 ---
 

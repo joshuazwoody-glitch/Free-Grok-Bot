@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseBoundedInteger } from './query-params.js';
+import { parseBoundedInteger, parsePositiveSafeInteger } from './query-params.js';
 
 test('uses the fallback for missing and malformed values', () => {
   assert.equal(parseBoundedInteger(undefined, 200, 1, 500), 200);
@@ -22,8 +22,7 @@ test('supports an undefined fallback for optional cursors', () => {
   assert.equal(parseBoundedInteger('42', undefined, 1, Number.MAX_SAFE_INTEGER), 42);
 });
 
-test('rejects non-positive and unsafe optional cursor values instead of clamping them', async () => {
-  const { parsePositiveSafeInteger } = await import('./query-params.js');
+test('rejects non-positive and unsafe optional cursor values instead of clamping them', () => {
   assert.equal(parsePositiveSafeInteger(undefined), undefined);
   assert.equal(parsePositiveSafeInteger(''), undefined);
   assert.equal(parsePositiveSafeInteger('abc'), undefined);

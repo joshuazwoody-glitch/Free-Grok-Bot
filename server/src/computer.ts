@@ -2,13 +2,12 @@ import { db, now } from './db.js';
 import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { orgo, OrgoError } from './orgo.js';
-import { getLive } from './store.js';
+import { withKeyedLock } from './lib/keyed-lock.js';
 import type { ComputerState } from './types.js';
 
 /**
- * One Orgo Linux computer per user (the "box"). Every bot gets its own Orgo screen
- * (separate X server) on that box, up to Orgo's 4-screen limit; past that, screens
- * are leased least-recently-used.
+ * Legacy shared-computer mode: Bots receive distinct screen leases, not isolated PCs.
+ * Allocation is serialized per user and fails closed when all four screens are leased.
  */
 
 const MAX_SCREENS = 4;
@@ -153,44 +152,60 @@ async function prepareBox(id: string) {
   } catch { /* non-fatal */ }
 }
 
-/** Get (or lease) this bot's screen on the box. */
+/** Get this Bot's exclusive screen lease on the user's legacy shared computer. */
 export async function screenFor(userId: string, botId: string): Promise<{ computerId: string; screenId: string }> {
   const computerId = await ensureComputer(userId);
   await linkLegacyBoxRoot(computerId);
-  const mine = db.prepare('SELECT screen_id FROM screens WHERE bot_id=?').get(botId) as any;
-  if (mine) {
+  return withKeyedLock(userId, async () => {
+    const bot = db.prepare('SELECT is_primary FROM bots WHERE id=? AND user_id=?').get(botId, userId) as any;
+    if (!bot) throw new Error('Bot not found for this user');
+
+    const mine = db.prepare('SELECT screen_id FROM screens WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
+    if (mine) {
+      try {
+        await orgo.getScreen(computerId, mine.screen_id);
+        db.prepare('UPDATE screens SET last_used_at=? WHERE bot_id=? AND user_id=?').run(now(), botId, userId);
+        return { computerId, screenId: mine.screen_id };
+      } catch {
+        db.prepare('DELETE FROM screens WHERE bot_id=? AND user_id=?').run(botId, userId);
+      }
+    }
+
+    const leased = db.prepare('SELECT bot_id, screen_id FROM screens WHERE user_id=? ORDER BY last_used_at ASC').all(userId) as any[];
+    const taken = new Set(leased.map((lease) => lease.screen_id));
+    let screenId: string | null = null;
+    let createdScreen = false;
+
+    if (bot.is_primary && !taken.has('default')) screenId = 'default';
+    if (!screenId) {
+      const existing = await orgo.listScreens(computerId);
+      const free = existing.find((screen) => !taken.has(screen.id) && (screen.id !== 'default' || leased.length === 0));
+      if (free) screenId = free.id;
+      else if (existing.length < MAX_SCREENS) {
+        screenId = (await orgo.createScreen(computerId)).id;
+        createdScreen = true;
+      } else {
+        throw new Error('All desktop screens are currently assigned. Stop or release another Bot screen before starting this Bot; no active screen was reassigned.');
+      }
+    }
+
     try {
-      await orgo.getScreen(computerId, mine.screen_id);
-      db.prepare('UPDATE screens SET last_used_at=? WHERE bot_id=?').run(now(), botId);
-      return { computerId, screenId: mine.screen_id };
-    } catch {
-      db.prepare('DELETE FROM screens WHERE bot_id=?').run(botId);
+      // INSERT (never REPLACE) plus the database unique index prevents a second Bot
+      // from silently taking a screen if another server process races this allocator.
+      db.prepare('INSERT INTO screens(bot_id,user_id,screen_id,last_used_at) VALUES (?,?,?,?)').run(botId, userId, screenId, now());
+    } catch (error) {
+      if (createdScreen && screenId !== 'default') {
+        try { await orgo.deleteScreen(computerId, screenId); } catch { /* best-effort orphan cleanup */ }
+      }
+      const raced = db.prepare('SELECT screen_id FROM screens WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
+      if (raced) return { computerId, screenId: raced.screen_id };
+      throw new Error('Desktop allocation changed concurrently. Retry the computer action; no existing Bot screen was reassigned.');
     }
-  }
-  // Primary bot uses the box's default screen.
-  const bot = db.prepare('SELECT is_primary FROM bots WHERE id=?').get(botId) as any;
-  const leased = db.prepare('SELECT bot_id, screen_id, last_used_at FROM screens WHERE user_id=? ORDER BY last_used_at ASC').all(userId) as any[];
-  const taken = new Set(leased.map((l) => l.screen_id));
-  let screenId: string | null = null;
-  if (bot?.is_primary && !taken.has('default')) screenId = 'default';
-  if (!screenId) {
-    const existing = await orgo.listScreens(computerId);
-    const free = existing.find((s) => !taken.has(s.id) && (s.id !== 'default' || !leased.length));
-    if (free) screenId = free.id;
-    else if (existing.length < MAX_SCREENS) screenId = (await orgo.createScreen(computerId)).id;
-    else {
-      // Evict the least-recently-used idle bot's lease (never one mid-turn), and close its browser
-      // so the next bot doesn't inherit another bot's windows. Its Chrome profile stays on disk.
-      const victim = leased.find((l) => !getLive(l.bot_id).isRunning && l.screen_id !== 'default') ?? leased.find((l) => l.screen_id !== 'default') ?? leased[0];
-      db.prepare('DELETE FROM screens WHERE bot_id=?').run(victim.bot_id);
-      screenId = victim.screen_id;
-      try { await orgo.bash(computerId, screenId!, `pkill -f "${chromeProfilePattern(victim.bot_id)}" || true`, 20); } catch { /* best effort */ }
-    }
-  }
-  db.prepare('INSERT OR REPLACE INTO screens(bot_id,user_id,screen_id,last_used_at) VALUES (?,?,?,?)').run(botId, userId, screenId, now());
-  if (screenId !== 'default') await prepareScreen(computerId, screenId!);
-  hub.emit(userId, { type: 'computer', state: computerState(userId) });
-  return { computerId, screenId: screenId! };
+
+    if (screenId !== 'default') await prepareScreen(computerId, screenId);
+    hub.emit(userId, { type: 'computer', state: computerState(userId) });
+    return { computerId, screenId };
+  });
 }
 
 /** Orgo's extra screens start as a bare X display (black); give them the normal desktop and wallpaper. */

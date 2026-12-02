@@ -129,7 +129,7 @@ export function attachVncRelay(server: Server) {
     if (!m) return; // not ours
     // Cookie-authenticated WebSockets must carry an explicit same-origin or configured trusted Origin.
     const origin = req.headers.origin;
-    if (!isAllowedVncOrigin(origin, req.headers.host, env.trustedOrigins)) {
+    if (!isAllowedVncOrigin(origin, env.trustedOrigins)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;

@@ -13,7 +13,7 @@
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="#development">Development</a> ·
   <a href="SECURITY.md">Security</a> ·
-  <a href="https://github.com/nickvasilescu/orgo-teammates/issues">Issues</a>
+  <a href="https://github.com/joshuazwoody-glitch/Free-Grok-Bot/issues">Issues</a>
 </p>
 
 > Independent, unofficial open-source project. Not affiliated with or endorsed by xAI or any other company named here. See the [disclaimer](#disclaimer).
@@ -169,11 +169,11 @@ The scripts and setup guide are being added in the current development branch; a
 
 ### 1. Get the project
 
-Install **Node.js 22.22 or newer**, then:
+Install **Node.js 22.22.3 or newer**, then:
 
 ```bash
-git clone https://github.com/nickvasilescu/orgo-teammates.git
-cd orgo-teammates
+git clone https://github.com/joshuazwoody-glitch/Free-Grok-Bot.git
+cd Free-Grok-Bot
 npm ci
 cp .env.example .env
 ```
@@ -281,7 +281,7 @@ The separate `tests/voice-call.mjs` script is a development harness for two-way 
 
 ### Contributing
 
-Bug reports, improvements, and pull requests are welcome. For a bug, include the steps to reproduce, expected behavior, Node version, and relevant logs with secrets removed. For larger changes, open an [issue](https://github.com/nickvasilescu/orgo-teammates/issues) first to discuss the approach.
+Bug reports, improvements, and pull requests are welcome. For a bug, include the steps to reproduce, expected behavior, Node version, and relevant logs with secrets removed. For larger changes, open an [issue](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/issues) first to discuss the approach.
 
 Please report security problems privately as described in [SECURITY.md](SECURITY.md), not in issues or video comments.
 
@@ -300,7 +300,7 @@ Configuration options for idle suspension, memory consolidation, and history com
 This project was previously published as `grokbot-clone`. GitHub redirects the old repository URL, but you can point your clone at the new one:
 
 ```bash
-git remote set-url origin https://github.com/nickvasilescu/orgo-teammates.git
+git remote set-url origin https://github.com/joshuazwoody-glitch/Free-Grok-Bot.git
 ```
 
 Existing installs keep working without changes:

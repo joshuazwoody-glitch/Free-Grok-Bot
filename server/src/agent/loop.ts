@@ -51,6 +51,21 @@ export function interrupt(botId: string) {
 /** Stop accepting work, cancel queued turns, abort the active turn, and drain the queue. */
 export async function stopBotAndWait(botId: string): Promise<void> {
   await botQueue.stopAndDrain(botId, () => aborts.get(botId)?.abort());
+  const bot = getBotRow(botId);
+  if (!bot) return;
+  const pending = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as any;
+  if (pending) {
+    try {
+      const state = JSON.parse(pending.state) as PendingState;
+      const ctx: ToolCtx = { userId: bot.user_id, botId, enqueueBotMessage, depth: state.depth ?? 0 };
+      await finishPending(ctx, state, 'stopped');
+    } catch (e) {
+      // Invalid persisted turn state must never be resumed after a stop.
+      console.warn('[agent] discarded invalid pending turn during stop', botId, e);
+      db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
+    }
+  }
+  setLive(botId, { isRunning: false, activity: null, awaiting: null, startedAt: null });
 }
 
 /** Re-enable a Bot after a completed fresh-conversation operation. */

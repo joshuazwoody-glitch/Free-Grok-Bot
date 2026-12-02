@@ -1,6 +1,9 @@
 name: Windows portable ZIP
 
 on:
+  push:
+    branches:
+      - work/windows-portable-zip-launcher
   pull_request:
     paths:
       - 'download.bat'

@@ -36,6 +36,7 @@ const KEEP_IMAGES = 3;
 // ---------- per-bot serial queue ----------
 
 const botQueue = new BotQueue();
+const aborts = new Map<string, AbortController>();
 
 export function enqueue(botId: string, trigger: Trigger) {
   botQueue.enqueue(botId, () => runTurn(botId, trigger), (e) => console.error('[agent] turn failed', botId, e));

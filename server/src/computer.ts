@@ -160,7 +160,6 @@ export function ensureBotComputer(userId: string, botId: string): Promise<string
   return p;
 }
 
-/** Suspend one Bot's computer; callers must first confirm that Bot has no active work or viewers. */
 /** Delete only this Bot's dedicated provider computer. Legacy shared computers are never touched. */
 export async function deleteBotComputer(userId: string, botId: string): Promise<void> {
   deletingBotComputers.add(botId);
@@ -182,6 +181,7 @@ export async function deleteBotComputer(userId: string, botId: string): Promise<
   }
 }
 
+/** Suspend one Bot's computer; callers must first confirm that Bot has no active work or viewers. */
 export function suspendBotComputer(userId: string, botId: string, reason = 'manual'): Promise<void> {
   const existing = botSuspending.get(botId);
   if (existing) return existing;
@@ -220,7 +220,7 @@ async function prepareBox(id: string) {
   } catch { /* non-fatal */ }
 }
 
-/** Get (or lease) this bot's screen on the box. */
+/** Get this Bot's isolated computer and its default display. */
 export async function screenFor(userId: string, botId: string): Promise<{ computerId: string; screenId: string }> {
   // Each Bot owns a separate Orgo computer and uses only that computer's default display.
   const computerId = await ensureBotComputer(userId, botId);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalBatchSlugs, MAX_APPROVAL_BATCH_ACTIONS, sameApprovalActions } from './approval-batch.js';
+import { approvalBatchSlugs, formatApprovalDetail, MAX_APPROVAL_BATCH_ACTIONS, sameApprovalActions } from './approval-batch.js';
 
 test('extracts every batch action identity in original order', () => {
   const result = approvalBatchSlugs('COMPOSIO_MULTI_EXECUTE_TOOL', {
@@ -39,4 +39,15 @@ test('compares the exact displayed and approved sequence, including duplicates',
 
 test('single actions retain their exact identity', () => {
   assert.deepEqual(approvalBatchSlugs('GITHUB_CREATE_ISSUE', {}), { valid: true, slugs: ['GITHUB_CREATE_ISSUE'] });
+});
+
+test('approval detail displays every action identity without a truncation limit', () => {
+  const actions = Array.from({ length: MAX_APPROVAL_BATCH_ACTIONS }, (_, i) => ({
+    slug: `APP_ACTION_${i + 1}`,
+    decision: i % 2 ? 'allow' : 'ask',
+  }));
+  const detail = formatApprovalDetail({ tools: actions.map((action) => ({ tool_slug: action.slug, arguments: { item: action.slug } })) }, actions);
+  assert.match(detail, /exactly 25 action\(s\)/);
+  for (const action of actions) assert.ok(detail.includes(action.slug), `missing displayed action ${action.slug}`);
+  assert.ok(detail.includes('APP_ACTION_25'));
 });

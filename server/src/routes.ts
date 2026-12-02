@@ -8,7 +8,7 @@ import { hub } from './lib/hub.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
 import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, resolveApproval } from './agent/loop.js';
-import { computerState, ensureComputer, refreshComputer, suspendComputer } from './computer.js';
+import { botComputerState, computerState, ensureBotComputer, refreshComputer, suspendBotComputer } from './computer.js';
 import { orgo } from './orgo.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
 import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
@@ -336,26 +336,36 @@ api.delete('/memories/:id', (c) => {
 
 api.get('/computer', async (c) => c.json({ computer: await refreshComputer(c.get('user').id) }));
 
-api.post('/computer/ensure', (c) => {
+api.post('/computer/ensure', async (c) => {
   const userId = c.get('user').id;
-  ensureComputer(userId).catch((e) => console.warn('[computer] ensure failed', e.message));
-  return c.json({ computer: computerState(userId) });
+  const { botId } = await c.req.json<{ botId: string }>().catch(() => ({ botId: '' }));
+  const bot = ownBot(userId, botId);
+  if (!bot) return c.json({ error: 'botId is required' }, 400);
+  try {
+    await ensureBotComputer(userId, bot.id);
+    return c.json({ computer: await refreshComputer(userId), botComputer: botComputerState(userId, bot.id) });
+  } catch (e: any) {
+    return c.json({ error: String(e?.message ?? e), computer: await refreshComputer(userId), botComputer: botComputerState(userId, bot.id) }, 502);
+  }
 });
 
 api.post('/computer/suspend', async (c) => {
-  await suspendComputer(c.get('user').id);
-  return c.json({ computer: computerState(c.get('user').id) });
+  const userId = c.get('user').id;
+  const { botId } = await c.req.json<{ botId: string }>().catch(() => ({ botId: '' }));
+  const bot = ownBot(userId, botId);
+  if (!bot) return c.json({ error: 'botId is required' }, 400);
+  await suspendBotComputer(userId, bot.id);
+  return c.json({ computer: await refreshComputer(userId), botComputer: botComputerState(userId, bot.id) });
 });
 
 api.get('/bots/:id/screenshot', async (c) => {
   const user = c.get('user');
   const b = ownBot(user.id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  const comp = db.prepare("SELECT orgo_id FROM computers WHERE user_id=? AND status='running'").get(user.id) as any;
-  const scr = db.prepare('SELECT screen_id FROM screens WHERE bot_id=?').get(b.id) as any;
-  if (!comp?.orgo_id || !scr) return c.body(null, 204);
+  const comp = botComputerState(user.id, b.id);
+  if (!comp?.orgoId || comp.status !== 'running') return c.body(null, 204);
   try {
-    const s = await orgo.screenshot(comp.orgo_id, scr.screen_id);
+    const s = await orgo.screenshot(comp.orgoId, 'default');
     const b64 = s.image.replace(/^data:[^,]+,/, '');
     return c.body(Buffer.from(b64, 'base64'), 200, { 'Content-Type': s.mime_type ?? 'image/jpeg', 'Cache-Control': 'no-store' });
   } catch {

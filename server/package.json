@@ -12,7 +12,7 @@
     "test:computer-capacity": "node --import tsx --test src/computer-capacity.test.ts",
     "test:vnc-origin": "node --import tsx --test src/vnc-origin.test.ts",
     "test:store-generation": "node --import tsx --test src/store-generation.test.mjs",
-    "test:session-cookie": "node --import tsx --test src/lib/session-cookie.test.ts",
+    "test:session-cookie": "node --import tsx --test src/lib/session-cookie.test.ts src/lib/auth-session.test.mjs",
     "test:tenant-boundaries": "node --import tsx --test src/lib/ownership.test.mjs",
     "test:skills-context": "node --import tsx --test src/agent/skills-context.test.ts"
   },

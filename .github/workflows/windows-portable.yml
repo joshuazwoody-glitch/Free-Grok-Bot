@@ -6,7 +6,7 @@ on:
       - work/windows-portable-zip-launcher
   pull_request:
     paths:
-      - 'download.bat'
+      - 'installer.bat'
       - 'start.bat'
       - 'package.json'
       - 'package-lock.json'
@@ -42,18 +42,22 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($file in @('download.bat', 'start.bat', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
+          foreach ($file in @('installer.bat', 'start.bat', 'stop.bat', 'scripts/start-windows.ps1', 'scripts/stop-windows.ps1', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
             if (-not (Test-Path $file)) { throw "Required portable package file missing: $file" }
           }
-          $download = Get-Content download.bat -Raw
+          $installer = Get-Content installer.bat -Raw
           $start = Get-Content start.bat -Raw
-          if ($download -notmatch 'npm ci --ignore-scripts') { throw 'download.bat must use npm ci --ignore-scripts to avoid an implicit native rebuild' }
+          if ($installer -notmatch 'npm ci --ignore-scripts') { throw 'download.bat must use npm ci --ignore-scripts to avoid an implicit native rebuild' }
           $sampleEnv = Get-Content .env.example -Raw
           $configuredEnv = [regex]::Replace($sampleEnv, '(?m)^APP_URL=http://localhost:5173(?=\s*(?:#|$))', 'APP_URL=http://localhost:8787')
           if ($configuredEnv -notmatch '(?m)^APP_URL=http://localhost:8787\s+#') { throw 'download.bat APP_URL rewrite must handle the commented .env.example line' }
-          if ($download -notmatch 'SESSION_SECRET') { throw 'download.bat must create a local session secret' }
-          if ($start -notmatch 'npm start') { throw 'start.bat must launch the production server' }
-          if ($download -match 'XAI_API_KEY\s*=\s*[^\s#]') { throw 'Do not embed API credentials in download.bat' }
+          if ($installer -notmatch 'SESSION_SECRET') { throw 'download.bat must create a local session secret' }
+          if ($start -notmatch 'start-windows.ps1') { throw 'start.bat must invoke the background launcher' }
+          $stop = Get-Content stop.bat -Raw
+          if ($stop -notmatch 'stop-windows.ps1') { throw 'stop.bat must invoke the stop helper' }
+          $stopScript = Get-Content scripts/stop-windows.ps1 -Raw
+          if ($stopScript -notmatch 'Stop-Process' -or $stopScript -notmatch 'server[\\/]dist[\\/]index') { throw 'stop helper must validate and stop only the app server' }
+          if ($installer -match 'XAI_API_KEY\s*=\s*[^\s#]') { throw 'Do not embed API credentials in download.bat' }
       - name: Create portable source ZIP
         shell: pwsh
         run: |

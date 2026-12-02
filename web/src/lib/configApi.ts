@@ -16,6 +16,16 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return res.json() as Promise<T>;
 }
 
+export interface SystemDiagnostics {
+  ok: boolean;
+  checkedAt: string;
+  runtime: { nodeVersion: string; platform: string; architecture: string; uptimeSeconds: number };
+  hardware: { cpuCores: number; totalMemoryBytes: number; freeMemoryBytes: number; loadAverage: number[]; gpuDetection: string };
+  processMemory: { residentBytes: number; heapUsedBytes: number; heapTotalBytes: number; externalBytes: number };
+  providers: { model: string; xaiConfigured: boolean; composioConfigured: boolean; orgoConfigured: boolean };
+  database: { ok: boolean };
+}
+
 export interface BotSettingsBundle {
   memories: Memory[];
   skills: Skill[];
@@ -35,6 +45,7 @@ export interface ComputerDetails {
 export type BotPatch = Partial<Pick<Bot, 'name' | 'label' | 'description' | 'instructions' | 'avatarShape' | 'avatarColor' | 'effort' | 'mode'>>;
 
 export const configApi = {
+  systemDiagnostics: () => req<SystemDiagnostics>('GET', '/diagnostics/system'),
   settings: (botId: string) => req<BotSettingsBundle>('GET', `/bots/${botId}/settings`),
   updateBot: (botId: string, p: BotPatch) => req<{ bot: Bot }>('PATCH', `/bots/${botId}`, p),
   deleteBot: (botId: string) => req<{ ok: true }>('DELETE', `/bots/${botId}`),

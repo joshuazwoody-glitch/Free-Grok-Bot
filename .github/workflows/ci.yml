@@ -20,7 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --audit-level=high
       - run: npm run test:policy -w server
       - run: npm run test:approval-batch -w server
       - run: npm run typecheck

@@ -26,10 +26,14 @@ export function approvalBatchSlugs(toolName: string, args: any): ApprovalBatchRe
     return { valid: false, reason: `The batch contains ${list.length} actions; the safe approval limit is ${MAX_APPROVAL_BATCH_ACTIONS}. Split it into smaller batches.` };
   }
 
-  const slugs = list.map((item: any) => String(item?.tool_slug ?? item?.slug ?? item?.name ?? item?.tool ?? '').trim());
-  const missing = slugs.findIndex((slug) => !slug);
-  if (missing !== -1) {
-    return { valid: false, reason: `Batch action ${missing + 1} has no inspectable tool identity; the entire batch was blocked.` };
+  const slugs = list.map((item: any) => {
+    const candidates = [item?.tool_slug, item?.slug, item?.name, item?.tool];
+    const identity = candidates.find((value) => typeof value === 'string' && value.trim().length > 0);
+    return typeof identity === 'string' ? identity.trim() : '';
+  });
+  const invalid = slugs.findIndex((slug) => !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(slug));
+  if (invalid !== -1) {
+    return { valid: false, reason: `Batch action ${invalid + 1} has no valid inspectable tool identity; the entire batch was blocked.` };
   }
   return { valid: true, slugs };
 }

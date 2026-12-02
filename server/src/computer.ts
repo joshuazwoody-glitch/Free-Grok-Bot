@@ -3,6 +3,7 @@ import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { orgo, OrgoError } from './orgo.js';
 import type { ComputerState } from './types.js';
+import { assertBotComputerCapacity } from './computer-capacity.js';
 
 /**
  * Each autonomous Bot owns one persistent Orgo Linux computer. The old per-user
@@ -94,10 +95,7 @@ function reserveBotComputerSlot(userId: string, botId: string) {
     const row = db.prepare(
       "SELECT COUNT(*) AS count FROM bot_computers WHERE user_id=? AND bot_id<>? AND (orgo_id IS NOT NULL OR status='creating')",
     ).get(userId, botId) as { count: number };
-    const requested = row.count + 1;
-    if (requested > env.orgoMaxBotComputers) {
-      throw new Error(`Bot computer limit reached (${row.count}/${env.orgoMaxBotComputers}). No computer was created and no plan was upgraded. Increase ORGO_MAX_BOT_COMPUTERS only after checking your Orgo workspace capacity and costs.`);
-    }
+    assertBotComputerCapacity(row.count, env.orgoMaxBotComputers);
     db.prepare("UPDATE bot_computers SET status='creating', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?")
       .run(now(), botId, userId);
   });

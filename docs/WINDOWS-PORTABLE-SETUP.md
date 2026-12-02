@@ -7,7 +7,7 @@ The first Windows test release is a portable folder, not an installer.
 1. Download the Windows ZIP release and extract the entire folder somewhere you control (for example, Documents\Free-Grok-Bot). Do not run scripts from inside the ZIP preview.
 2. Double-click installer.bat once. It checks for Node.js 22.22.3 or newer, offers to install/update Node.js LTS through Windows Package Manager (winget), installs locked npm dependencies, runs typecheck and build, creates .env if it does not exist, and opens .env in Notepad.
 3. In .env, enter your own XAI_API_KEY, COMPOSIO_API_KEY, ORGO_API_KEY, and ORGO_WORKSPACE_ID. Keep .env private. The setup script generates SESSION_SECRET locally and does not replace an existing .env.
-4. Save and close Notepad. Double-click start.bat. Your browser opens http://localhost:8787; keep the terminal window open while using the app.
+4. Save and close Notepad. Double-click start.bat. The server runs in the background and your browser opens http://localhost:8787; you can close the launcher window.
 
 ## Every later launch
 

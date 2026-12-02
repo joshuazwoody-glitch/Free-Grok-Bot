@@ -6,9 +6,10 @@ import { env } from './env.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
-import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
-import { enqueue, interrupt, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
-import { botComputerState, computerState, deleteBotComputer, ensureBotComputer, refreshComputer, suspendBotComputer } from './computer.js';
+import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
+import { enqueue, interrupt, isBotBusy, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
+import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer, suspendBotComputer } from './computer.js';
+import { viewerCount } from './idle.js';
 import { orgo } from './orgo.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
 import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
@@ -369,6 +370,10 @@ api.post('/computer/suspend', async (c) => {
   const { botId } = await c.req.json<{ botId: string }>().catch(() => ({ botId: '' }));
   const bot = ownBot(userId, botId);
   if (!bot) return c.json({ error: 'botId is required' }, 400);
+  if (isBotStopping(bot.id)) return c.json({ error: 'This Bot is stopping; try again shortly.' }, 409);
+  if (isBotBusy(bot.id) || getLive(bot.id).isRunning || viewerCount(bot.id) > 0) {
+    return c.json({ error: 'This Bot is working or its desktop is being viewed. Wait until it is idle before sleeping its computer.' }, 409);
+  }
   await suspendBotComputer(userId, bot.id);
   return c.json({ computer: await refreshComputer(userId), botComputer: botComputerState(userId, bot.id) });
 });

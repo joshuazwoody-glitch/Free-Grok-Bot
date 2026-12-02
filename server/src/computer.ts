@@ -21,6 +21,35 @@ export const BOX_ROOT = '/root/teammates';
  * "profile[s]" keeps the pattern from matching the shell command that contains it.
  */
 export const chromeProfilePattern = (botId: string) => `user-data-dir=.*/profile[s]/${botId}`;
+const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+
+/** Close only this Bot's Chrome processes; the dedicated VM and profile data remain intact. */
+export async function terminateBotBrowser(userId: string, botId: string, clearSingletonLocks = false): Promise<void> {
+  const state = botComputerState(userId, botId);
+  if (!state?.orgoId || state.status !== 'running') return;
+  const profile = `${BOX_ROOT}/profiles/${botId}`;
+  const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}\\/Singleton*` : '';
+  const command = [
+    `pkill -f -- ${shellQuote(chromeProfilePattern(botId))} >/dev/null 2>&1 || true`,
+    cleanupLocks,
+    'echo __BOT_BROWSER_CLEANUP_COMPLETE__',
+  ].filter(Boolean).join('; ');
+  try {
+    const result = await orgo.bash(state.orgoId, 'default', command, 30);
+    if (!result.success || result.exit_code !== 0 || !result.output.includes('__BOT_BROWSER_CLEANUP_COMPLETE__')) {
+      throw new Error(result.output || 'Browser cleanup did not complete successfully.');
+    }
+  } catch (error) {
+    if (error instanceof OrgoError && error.status === 404) {
+      db.prepare("UPDATE bot_computers SET orgo_id=NULL,status='absent',error=NULL,updated_at=? WHERE bot_id=? AND user_id=?")
+        .run(now(), botId, userId);
+      hub.emit(userId, { type: 'computer', state: computerState(userId) });
+      return;
+    }
+    throw error;
+  }
+}
+
 
 export interface BotComputerState {
   botId: string;

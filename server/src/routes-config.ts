@@ -21,7 +21,8 @@ import type { LibraryFile, Memory, Skill } from './types.js';
  */
 export const configApi = new Hono<AuthVars>();
 
-for (const p of ['/bots/*', '/skills/*', '/computer/*']) configApi.use(p, requireUser);
+// No config endpoint is public; protect every current and future route by default.
+configApi.use('*', requireUser);
 
 const ownBot = findOwnedBot;
 

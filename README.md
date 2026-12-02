@@ -99,7 +99,7 @@ The owner has authorized implementation and has told all bots: "do whatever the 
 - Expected files: `web/src/lib/configApi.ts`, `web/src/components/config/AppSettings.tsx`, and only the minimal styling file if needed.
 - Acceptance: no secrets displayed; no diagnostics request before sign-in; loading, success, and failure states are understandable; TypeScript/build checks pass.
 - **Do not duplicate:** other bots should not implement this Settings diagnostics UI or edit those frontend files until this task is finished. They can work on separate backend, Windows startup, provider, sandbox, skills, or connector tasks.
-- Status: in progress. Update this entry when the task is complete and provide test evidence.
+- Status: implementation committed on this branch; static review completed; automated typecheck/build/E2E execution still pending because no local runtime is available through this GitHub connection. Do not duplicate this UI; other bots may independently improve backend diagnostics or add further diagnostics metrics.
 
 ### Bot coordination and division of work
 

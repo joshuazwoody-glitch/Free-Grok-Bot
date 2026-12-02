@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalBatchSlugs, formatApprovalDetail, MAX_APPROVAL_BATCH_ACTIONS, sameApprovalActions } from './approval-batch.js';
+import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, MAX_APPROVAL_BATCH_ACTIONS, MAX_APPROVAL_DETAIL_CHARS, sameApprovalActions } from './approval-batch.js';
 
 test('extracts every batch action identity in original order', () => {
   const result = approvalBatchSlugs('COMPOSIO_MULTI_EXECUTE_TOOL', {
@@ -50,4 +50,38 @@ test('approval detail displays every action identity without a truncation limit'
   assert.match(detail, /exactly 25 action\(s\)/);
   for (const action of actions) assert.ok(detail.includes(action.slug), `missing displayed action ${action.slug}`);
   assert.ok(detail.includes('APP_ACTION_25'));
+});
+
+test('approval disclosure includes complete nested arguments and long command strings', () => {
+  const command = 'echo safe && ' + 'x'.repeat(700);
+  const detail = formatApprovalDetail({ command, nested: { recipient: 'owner@example.test' } }, [
+    { slug: 'NATIVE_SHELL', decision: 'ask' },
+  ]);
+  assert.ok(detail.includes(command));
+  assert.ok(detail.includes('"recipient": "owner@example.test"'));
+});
+
+test('approval disclosure redacts secret-like argument values but identifies the fields', () => {
+  const detail = formatApprovalDetail({
+    recipient: 'owner@example.test',
+    api_key: 'do-not-display-this',
+    nested: { accessToken: 'also-secret' },
+  }, [{ slug: 'SEND_MESSAGE', decision: 'ask' }]);
+  assert.ok(detail.includes('owner@example.test'));
+  assert.ok(detail.includes('"api_key": "[REDACTED]"'));
+  assert.ok(detail.includes('"accessToken": "[REDACTED]"'));
+  assert.equal(detail.includes('do-not-display-this'), false);
+  assert.equal(detail.includes('also-secret'), false);
+});
+
+test('approval disclosure fails closed rather than truncating large arguments', () => {
+  assert.throws(
+    () => formatApprovalDetail({ command: 'x'.repeat(MAX_APPROVAL_DETAIL_CHARS + 1) }, [{ slug: 'NATIVE_SHELL', decision: 'ask' }]),
+    /blocked instead of hiding or truncating/,
+  );
+});
+
+test('approval argument hash changes when any argument changes', () => {
+  assert.equal(approvalArgsHash('{"to":"a@example.test"}'), approvalArgsHash('{"to":"a@example.test"}'));
+  assert.notEqual(approvalArgsHash('{"to":"a@example.test"}'), approvalArgsHash('{"to":"b@example.test"}'));
 });

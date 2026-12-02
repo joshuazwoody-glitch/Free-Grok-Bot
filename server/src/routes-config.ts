@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import fs from 'node:fs';
+import path from 'node:path';
 import { db, now } from './db.js';
 import { env } from './env.js';
 import './db-config.js';
@@ -9,7 +11,9 @@ import { requireUser, type AuthVars } from './lib/auth.js';
 import { listRoutines, listTasks } from './store.js';
 import { BOX_ROOT, botComputerState, computerState, ensureBotComputer, terminateBotBrowser } from './computer.js';
 import { orgo } from './orgo.js';
-import { isBotStopping, resumeBot, runInBotQueue, stopBotAndWait } from './agent/loop.js';
+import { configureAgentXaiKey, isBotStopping, resumeBot, runInBotQueue, stopBotAndWait } from './agent/loop.js';
+import { configureVoiceXaiKey } from './voice.js';
+import { configureComposioKey } from './composio.js';
 import { consolidateBot, historySize, maybeCompact, memoryConfig } from './agent/memory.js';
 import { idleConfig, viewerCount, viewerCountForUser } from './idle.js';
 import { loadHistory } from './store.js';
@@ -29,6 +33,60 @@ const ownBot = findOwnedBot;
 const toMemory = (m: any): Memory => ({ id: m.id, botId: m.bot_id, text: m.text, createdAt: m.created_at, source: m.source === 'learned' ? 'learned' : 'chat' });
 const toSkill = (s: any): Skill => ({ id: s.id, botId: s.bot_id, name: s.name, description: s.description ?? '', body: s.body, createdAt: s.created_at, updatedAt: s.updated_at ?? s.created_at });
 const listSkills = (botId: string) => (db.prepare('SELECT * FROM skills WHERE bot_id=? ORDER BY created_at ASC').all(botId) as any[]).map(toSkill);
+
+/* ---------- local provider setup ---------- */
+
+configApi.get('/providers/status', (c) => c.json({
+  xaiConfigured: !!env.xaiKey,
+  composioConfigured: !!env.composioKey,
+  orgoConfigured: !!(env.orgoKey && env.orgoWorkspaceId),
+}));
+
+function setEnvValue(source: string, key: string, value: string): string {
+  const lines = source.split(/\r?\n/);
+  const index = lines.findIndex((line) => line.startsWith(key + '='));
+  const escaped = value.split('\\').join('\\\\').split('"').join('\\"');
+  const line = key + '="' + escaped + '"';
+  if (index >= 0) lines[index] = line;
+  else lines.push(line);
+  return lines.filter((line, i) => line.length > 0 || i < lines.length - 1).join('\n').replace(/\n+$/, '') + '\n';
+}
+
+configApi.post('/providers/configure', async (c) => {
+  const body = await c.req.json<{ xaiKey?: string; composioKey?: string; orgoKey?: string; orgoWorkspaceId?: string }>().catch(() => ({} as { xaiKey?: string; composioKey?: string; orgoKey?: string; orgoWorkspaceId?: string }));
+  const values = {
+    xaiKey: String(body.xaiKey ?? env.xaiKey).trim(),
+    composioKey: String(body.composioKey ?? env.composioKey).trim(),
+    orgoKey: String(body.orgoKey ?? env.orgoKey).trim(),
+    orgoWorkspaceId: String(body.orgoWorkspaceId ?? env.orgoWorkspaceId).trim(),
+  };
+  if (!values.xaiKey || values.xaiKey.length > 4096 || /[\r\n]/.test(values.xaiKey)) return c.json({ error: 'Enter a valid Grok (xAI) API key.' }, 400);
+  for (const [label, value] of [['Composio key', values.composioKey], ['Orgo key', values.orgoKey], ['Orgo workspace ID', values.orgoWorkspaceId]] as const) {
+    if (value.length > 4096 || /[\r\n]/.test(value)) return c.json({ error: label + ' is invalid.' }, 400);
+  }
+  if (!!values.orgoKey !== !!values.orgoWorkspaceId) return c.json({ error: 'Enter both the Orgo API key and workspace ID, or leave both blank.' }, 400);
+  const envPath = path.resolve(process.cwd(), '.env');
+  let contents = '';
+  try { contents = fs.readFileSync(envPath, 'utf8'); } catch { /* first run */ }
+  contents = setEnvValue(contents, 'XAI_API_KEY', values.xaiKey);
+  contents = setEnvValue(contents, 'COMPOSIO_API_KEY', values.composioKey);
+  contents = setEnvValue(contents, 'ORGO_API_KEY', values.orgoKey);
+  contents = setEnvValue(contents, 'ORGO_WORKSPACE_ID', values.orgoWorkspaceId);
+  const tempPath = envPath + '.tmp';
+  fs.writeFileSync(tempPath, contents, { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(tempPath, 0o600); } catch { /* Windows ACLs are inherited from the private app folder. */ }
+  fs.renameSync(tempPath, envPath);
+  process.env.XAI_API_KEY = values.xaiKey;
+  process.env.COMPOSIO_API_KEY = values.composioKey;
+  process.env.ORGO_API_KEY = values.orgoKey;
+  process.env.ORGO_WORKSPACE_ID = values.orgoWorkspaceId;
+  env.orgoKey = values.orgoKey;
+  env.orgoWorkspaceId = values.orgoWorkspaceId;
+  configureAgentXaiKey(values.xaiKey);
+  configureVoiceXaiKey(values.xaiKey);
+  configureComposioKey(values.composioKey);
+  return c.json({ ok: true, status: { xaiConfigured: true, composioConfigured: !!values.composioKey, orgoConfigured: !!(values.orgoKey && values.orgoWorkspaceId) } });
+});
 
 // ---------- settings bundle ----------
 

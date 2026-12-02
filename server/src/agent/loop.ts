@@ -10,7 +10,7 @@ import { systemPrompt } from './prompt.js';
 import { repairHistory } from './history.js';
 import { maybeCompact, noteUsage } from './memory.js';
 import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
-import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, sameApprovalActions, type ApprovalDecision } from './approval-batch.js';
+import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, sameApprovalActions } from './approval-batch.js';
 
 const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 

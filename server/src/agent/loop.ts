@@ -11,6 +11,7 @@ import { repairHistory } from './history.js';
 import { maybeCompact, noteUsage } from './memory.js';
 import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
 import { BotQueue } from './bot-queue.js';
+import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, sameApprovalActions } from './approval-batch.js';
 
 const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 
@@ -188,7 +189,7 @@ async function runTurn(botId: string, trigger: Trigger) {
       const st: PendingState = {
         calls: calls.map((c: any) => {
           const act = activityFor(c.name);
-          const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: c.call_id, name: c.name, label: act.label, status: 'running', args: safeParse(c.arguments) } satisfies ToolCallBody);
+          const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: c.call_id, name: c.name, label: act.label, status: 'running', args: redactArgumentsForDisplay(safeParse(c.arguments)) } satisfies ToolCallBody);
           return { call_id: c.call_id, name: c.name, arguments: c.arguments, rowSeq: row.seq };
         }),
         outputs: [],
@@ -220,33 +221,66 @@ async function processCalls(ctx: ToolCtx, st: PendingState): Promise<boolean> {
     const row = getRow(botId, c.rowSeq);
     const body = (row?.body ?? {}) as ToolCallBody;
 
-    // Was this call just approved/denied?
+    // Was this call just approved/denied? Verify the exact action sequence and arguments shown on the card.
     const ap = st.approvalId ? (db.prepare('SELECT * FROM approvals WHERE id=?').get(st.approvalId) as any) : null;
-    let decision = policyFor(userId, c.name, args).decision;
+    const pol = policyFor(userId, c.name, args);
+    let decision = pol.decision;
+    let blockedReason = pol.reason;
     if (ap && ap.call_id === c.call_id) {
       if (ap.status === 'pending') return true;
-      decision = ap.status === 'denied' ? 'block' : 'allow';
+      const actual = approvalBatchSlugs(c.name, args);
+      const expected = safeParse(ap.actions_json ?? '') as string[] | undefined;
+      const legacyExpected = c.name === 'COMPOSIO_MULTI_EXECUTE_TOOL' ? [] : [String(ap.tool)];
+      const approvedActions = Array.isArray(expected) ? expected : legacyExpected;
+      const argumentsMatch = typeof ap.args_hash === 'string' && ap.args_hash === approvalArgsHash(c.arguments);
+      if (!actual.valid || !sameApprovalActions(approvedActions, actual.slugs) || !argumentsMatch) {
+        decision = 'block';
+        blockedReason = 'The action list or arguments no longer match the approval record. Nothing in this batch was run; request a new approval.';
+      } else if (pol.decision === 'block') {
+        decision = 'block';
+        blockedReason = pol.reason ?? 'The current tool policy blocks this action.';
+      } else if (ap.status === 'denied' || ap.status === 'expired') {
+        decision = 'block';
+        blockedReason = 'The user declined or the approval expired. Do not retry this action.';
+      } else if (ap.status === 'allowed' || ap.status === 'always') {
+        decision = 'allow';
+      } else {
+        decision = 'block';
+        blockedReason = 'The approval state is invalid. Nothing was run.';
+      }
       st.approvalId = '';
     } else if (decision === 'ask') {
-      const pol = policyFor(userId, c.name, args);
-      const approvalId = newId('apr');
-      const tk = pol.toolkit ? await toolkitInfo(pol.toolkit) : undefined;
-      const card = appendRow(botId, 'card', {
-        type: 'card', card: 'approval', approvalId, title: `Allow ${getBotRow(botId).name} to ${pol.title.split(': ')[1] ?? pol.title}?`,
-        detail: describeArgs(args), tool: pol.key, toolkit: pol.toolkit, toolkitName: tk?.name, logo: tk?.logo, args, status: 'pending',
-      });
-      db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at) VALUES (?,?,?,?,?,?,?)').run(approvalId, botId, card.seq, c.call_id, pol.key, 'pending', now());
-      updateRow(botId, c.rowSeq, { ...body, status: 'awaiting-approval' });
-      st.approvalId = approvalId;
-      db.prepare('INSERT OR REPLACE INTO pending_turns(bot_id,state) VALUES (?,?)').run(botId, JSON.stringify(st));
-      setLive(botId, { isRunning: false, activity: { kind: 'waiting_for_you', since: now() }, awaiting: { reason: humanizeSlug(pol.key), since: now() } });
-      hub.emit(userId, { type: 'tasks', botId });
-      return true;
+      let detail: string;
+      try {
+        detail = describeArgs(args, pol.actions);
+      } catch (e: any) {
+        decision = 'block';
+        blockedReason = String(e?.message ?? 'Approval arguments could not be shown completely.');
+        detail = '';
+      }
+      if (decision === 'ask') {
+        const approvalId = newId('apr');
+        const tk = pol.toolkit ? await toolkitInfo(pol.toolkit) : undefined;
+        const actionSlugs = pol.actions.map((action) => action.slug);
+        const card = appendRow(botId, 'card', {
+          type: 'card', card: 'approval', approvalId,
+          title: `Allow ${getBotRow(botId).name} to ${pol.title.split(': ')[1] ?? pol.title}?`,
+          detail, tool: pol.key, toolkit: pol.toolkit, toolkitName: tk?.name, logo: tk?.logo, status: 'pending',
+        });
+        db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at,actions_json,args_hash) VALUES (?,?,?,?,?,?,?,?,?)')
+          .run(approvalId, botId, card.seq, c.call_id, pol.key, 'pending', now(), JSON.stringify(actionSlugs), approvalArgsHash(c.arguments));
+        updateRow(botId, c.rowSeq, { ...body, status: 'awaiting-approval' });
+        st.approvalId = approvalId;
+        db.prepare('INSERT OR REPLACE INTO pending_turns(bot_id,state) VALUES (?,?)').run(botId, JSON.stringify(st));
+        setLive(botId, { isRunning: false, activity: { kind: 'waiting_for_you', since: now() }, awaiting: { reason: pol.title, since: now() } });
+        hub.emit(userId, { type: 'tasks', botId });
+        return true;
+      }
     }
 
     let res: ToolResult;
     if (decision === 'block') {
-      res = { output: 'The user declined this action. Do not retry it. Find another way, or tell the user what you could not do.', summary: 'Not allowed' };
+      res = { output: blockedReason ?? 'The user declined this action. Do not retry it. Find another way, or tell the user what you could not do.', summary: 'Not allowed' };
       updateRow(botId, c.rowSeq, { ...body, status: 'denied', summary: 'Not allowed' });
     } else {
       const act = activityFor(c.name);
@@ -380,22 +414,33 @@ function safeParse(s: string) {
   try { return JSON.parse(s); } catch { return undefined; }
 }
 
-function describeArgs(args: any): string {
-  if (!args || typeof args !== 'object') return '';
-  const inner = Array.isArray(args.tools) ? args.tools.map((t: any) => t.arguments ?? t.args ?? t) : [args];
-  const flat = inner.map((a: any) => Object.entries(a ?? {}).filter(([, v]) => typeof v !== 'object' || v === null).slice(0, 6).map(([k, v]) => `${k}: ${String(v).slice(0, 160)}`).join('\n'));
-  return flat.join('\n\n').slice(0, 1200);
+function describeArgs(args: any, actions: { slug: string; decision: string }[]): string {
+  return formatApprovalDetail(args, actions);
 }
 
 /** Resolve an approval card from the UI. */
-export function resolveApproval(userId: string, approvalId: string, decision: 'allow' | 'always' | 'deny') {
-  const ap = db.prepare('SELECT a.*, b.user_id FROM approvals a JOIN bots b ON b.id=a.bot_id WHERE a.id=?').get(approvalId) as any;
-  if (!ap || ap.user_id !== userId) throw new Error('not found');
-  if (ap.status !== 'pending') return;
-  const status = decision === 'deny' ? 'denied' : decision === 'always' ? 'always' : 'allowed';
-  db.prepare('UPDATE approvals SET status=?, resolved_at=? WHERE id=?').run(status, now(), approvalId);
-  if (decision === 'always') db.prepare("INSERT OR REPLACE INTO policies(user_id,tool,mode) VALUES (?,?,'always_allow')").run(userId, ap.tool);
-  const card = getRow(ap.bot_id, ap.row_seq);
-  if (card && card.body.type === 'card' && card.body.card === 'approval') updateRow(ap.bot_id, ap.row_seq, { ...card.body, status });
-  enqueue(ap.bot_id, { type: 'resume' });
+export function resolveApproval(userId: string, approvalId: string, decision: string) {
+  if (!isApprovalDecision(decision)) throw new Error('invalid approval decision');
+  const resolve = db.transaction(() => {
+    const ap = db.prepare('SELECT a.*, b.user_id FROM approvals a JOIN bots b ON b.id=a.bot_id WHERE a.id=?').get(approvalId) as any;
+    if (!ap || ap.user_id !== userId) throw new Error('not found');
+    if (ap.status !== 'pending') return null;
+    const expired = now() - Number(ap.created_at) > 15 * 60_000;
+    const status = expired ? 'expired' : decision === 'deny' ? 'denied' : decision === 'always' ? 'always' : 'allowed';
+    const changed = db.prepare("UPDATE approvals SET status=?, resolved_at=? WHERE id=? AND status='pending'").run(status, now(), approvalId);
+    if (changed.changes !== 1) return null;
+    if (status === 'always') {
+      const actions = safeParse(ap.actions_json ?? '') as string[] | undefined;
+      const slugs = Array.isArray(actions) && actions.length > 0 && actions.every((slug) => typeof slug === 'string' && slug.length > 0)
+        ? actions
+        : [String(ap.tool)];
+      const save = db.prepare("INSERT OR REPLACE INTO policies(user_id,tool,mode) VALUES (?,?,'always_allow')");
+      for (const slug of slugs) save.run(userId, slug);
+    }
+    const card = getRow(ap.bot_id, ap.row_seq);
+    if (card && card.body.type === 'card' && card.body.card === 'approval') updateRow(ap.bot_id, ap.row_seq, { ...card.body, status });
+    return { botId: ap.bot_id };
+  });
+  const result = resolve.immediate();
+  if (result) enqueue(result.botId, { type: 'resume' });
 }

@@ -67,6 +67,40 @@ jobs:
           $stopScript = Get-Content scripts/stop-windows.ps1 -Raw
           if ($stopScript -notmatch 'Stop-Process' -or -not $stopScript.Contains('server[\\/]dist[\\/]index')) { throw 'stop helper must validate and stop only the app server' }
           if ($installer -match 'XAI_API_KEY\s*=\s*[^\s#]') { throw 'Do not embed API credentials in installer.bat' }
+      - name: Smoke-test background start and stop on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          XAI_API_KEY=ci-placeholder
+          COMPOSIO_API_KEY=ci-placeholder
+          ORGO_API_KEY=ci-placeholder
+          ORGO_WORKSPACE_ID=ci-placeholder
+          SESSION_SECRET=ci-only-not-a-real-secret
+          HOST=127.0.0.1
+          PORT=18787
+          SERVER_URL=http://localhost:18787
+          APP_URL=http://localhost:18787
+          '@ | Set-Content .env -Encoding ascii
+          try {
+            & .\\scripts\\start-windows.ps1 -NoBrowser
+            $healthy = $false
+            for ($i = 0; $i -lt 20; $i++) {
+              try {
+                $response = Invoke-RestMethod 'http://127.0.0.1:18787/api/health' -TimeoutSec 2
+                if ($response.ok -eq $true) { $healthy = $true; break }
+              } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $healthy) { throw 'The background server did not become healthy. See .runtime/server-error.log and .runtime/server.log.' }
+            $page = Invoke-WebRequest 'http://127.0.0.1:18787/' -TimeoutSec 5
+            if ($page.StatusCode -ne 200) { throw 'The production web app did not serve its index page.' }
+            & .\\scripts\\stop-windows.ps1
+            if (Test-Path '.runtime/server.json') { throw 'stop-windows.ps1 left a stale PID file behind.' }
+          } finally {
+            if (Test-Path '.runtime/server.json') { & .\\scripts\\stop-windows.ps1 }
+            Remove-Item .env -Force -ErrorAction SilentlyContinue
+            Remove-Item data -Recurse -Force -ErrorAction SilentlyContinue
+          }
       - name: Create portable source ZIP
         shell: pwsh
         run: |

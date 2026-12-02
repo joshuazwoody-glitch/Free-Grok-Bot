@@ -63,11 +63,12 @@ export const env = {
   orgoResolution: process.env.ORGO_RESOLUTION ?? '1280x800x24',
   sessionSecret: process.env.SESSION_SECRET || localSessionSecret(),
   /**
-   * Passwordless email sign-in for local testing. It lets anyone sign in as any email, so it only
-   * turns on when the server listens on loopback and SERVER_URL is a localhost URL.
+   * Passwordless local sign-in is enabled by default only for a loopback-only installation.
+   * It is disabled automatically if the server is configured to listen on a non-loopback host.
+   * Set DEV_LOGIN=0 to require the configured Google/Composio sign-in flow instead.
    */
-  devLogin: process.env.DEV_LOGIN === '1' && LOOPBACK_HOSTS.has(host) && isLoopbackUrl(serverUrl),
-  devLoginRequested: process.env.DEV_LOGIN === '1',
+  devLogin: process.env.DEV_LOGIN !== '0' && LOOPBACK_HOSTS.has(host) && isLoopbackUrl(serverUrl),
+  devLoginRequested: process.env.DEV_LOGIN !== '0',
   /** Origins allowed to send state-changing requests and open the screen relay (the web app and this server). */
   trustedOrigins: [...new Set([process.env.APP_URL ?? 'http://localhost:8787', serverUrl].map((u) => { try { return new URL(u).origin; } catch { return ''; } }).filter(Boolean))],
   /**

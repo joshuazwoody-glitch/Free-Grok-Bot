@@ -13,7 +13,7 @@ import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool,
 import { BotQueue } from './bot-queue.js';
 import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, sameApprovalActions } from './approval-batch.js';
 
-const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
+const xai = new OpenAI({ apiKey: env.xaiKey || 'not-configured', baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 
 export type Trigger =
   | { type: 'user'; text: string }

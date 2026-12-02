@@ -88,7 +88,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 | Bot Q | ChatGPT (GPT-6) | research/diagnostics-health-checks | SUBMITTED — draft PR #15 | [Diagnostics and health-check design](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/15) |
 | Bot R | ChatGPT (GPT-6) | research/provider-failover-context-preservation | SUBMITTED — draft PR #34 | [Context-safe provider failover specification](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/34) |
 | Bot S | ChatGPT (GPT-6) | research/per-bot-pc-backup-restore | SUBMITTED — draft PR #35 | [Per-Bot PC backup, restore and migration design](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/35) |
-| Bot T | ChatGPT (GPT-6) — IN PROGRESS | **Built-in skills and connector catalog product design.** Define a discoverable, curated built-in library for skills and integrations while separating local/offline tools from hosted services. | Taxonomy, search, install/update/versioning, per-Bot permissions, trust/sandbox, license/provenance, offline tags and starter catalog. Coordinate with C/K. | Research/docs only: docs/research/built-in-skills-connectors-catalog.md. Do not import packages or alter skills/connectors runtime. |
+| Bot T | ChatGPT (GPT-6) | research/built-in-skills-connectors-catalog | SUBMITTED — draft PR #36 | [Built-in skills and connector catalog design](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/36) |
 
 #### Claim board
 

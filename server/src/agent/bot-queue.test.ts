@@ -87,3 +87,18 @@ test('stopAndDrain awaits process cleanup before releasing the drain barrier', a
   assert.equal(workFinished, true);
   assert.equal(q.isBusy('a'), false);
 });
+
+test('stopAndDrain still waits for active work before reporting cleanup failure', async () => {
+  const q = new BotQueue();
+  const gate = deferred<void>();
+  q.enqueue('a', async () => { await gate.promise; }, () => {});
+  const stopping = q.stopAndDrain('a', async () => { throw new Error('browser cleanup failed'); });
+  let settled = false;
+  const rejected = assert.rejects(stopping, /browser cleanup failed/).then(() => { settled = true; });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  gate.resolve(undefined);
+  await rejected;
+  assert.equal(q.isBusy('a'), false);
+  assert.equal(q.isStopping('a'), true);
+});

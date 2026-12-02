@@ -68,10 +68,10 @@ for (const workspace of workspaces) {
   });
 }
 
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     if (!stopping) {
-      exitCode = signal === "SIGINT" ? 130 : signal === "SIGTERM" ? 143 : 129;
+      exitCode = signal === "SIGINT" ? 130 : 143;
       console.error(`[dev] Received ${signal}; stopping both workspaces...`);
       stopChildren(signal);
     }

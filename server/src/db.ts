@@ -70,6 +70,32 @@ CREATE TABLE IF NOT EXISTS bot_computers (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS bot_computers_user ON bot_computers(user_id);
+-- Keep the denormalized owner on each Bot computer consistent with the actual Bot owner.
+-- API checks remain mandatory; these triggers make accidental cross-tenant DB writes fail closed.
+CREATE TRIGGER IF NOT EXISTS bot_computers_owner_insert
+BEFORE INSERT ON bot_computers
+WHEN NOT EXISTS (SELECT 1 FROM bots WHERE id=NEW.bot_id AND user_id=NEW.user_id)
+BEGIN
+  SELECT RAISE(ABORT, 'bot computer owner mismatch');
+END;
+CREATE TRIGGER IF NOT EXISTS bot_computers_owner_update
+BEFORE UPDATE OF bot_id, user_id ON bot_computers
+WHEN NOT EXISTS (SELECT 1 FROM bots WHERE id=NEW.bot_id AND user_id=NEW.user_id)
+BEGIN
+  SELECT RAISE(ABORT, 'bot computer owner mismatch');
+END;
+CREATE TRIGGER IF NOT EXISTS screens_owner_insert
+BEFORE INSERT ON screens
+WHEN NOT EXISTS (SELECT 1 FROM bots WHERE id=NEW.bot_id AND user_id=NEW.user_id)
+BEGIN
+  SELECT RAISE(ABORT, 'screen owner mismatch');
+END;
+CREATE TRIGGER IF NOT EXISTS screens_owner_update
+BEFORE UPDATE OF bot_id, user_id ON screens
+WHEN NOT EXISTS (SELECT 1 FROM bots WHERE id=NEW.bot_id AND user_id=NEW.user_id)
+BEGIN
+  SELECT RAISE(ABORT, 'screen owner mismatch');
+END;
 CREATE TABLE IF NOT EXISTS rows (
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
   generation INTEGER NOT NULL,

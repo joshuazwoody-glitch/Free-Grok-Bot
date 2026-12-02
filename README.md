@@ -58,6 +58,7 @@ For every task: inspect current main and open PRs first; claim scope in this REA
 
 ### Active implementation assignments
 
+| ChatGPT (GitHub-connected reviewer) | In progress; implementation starting | **Portable Windows ZIP launcher.** Add a first-run `download.bat` that checks/installs Node.js 22+, installs locked npm dependencies, builds the app, creates a local `.env` with a generated session secret, and guides the owner through entering provider credentials. Add a repeatable `start.bat` that validates setup, launches the production server, and opens the local app. Document extraction, one-time setup, desktop shortcut, persistence, and troubleshooting. | Exclusive scope: `download.bat`, `start.bat`, Windows setup documentation, root README Windows quick-start section. Do not modify P0 computer isolation/allocation, Bot lifecycle, agent approvals, or shared app runtime. Acceptance: scripts are safe to rerun, never overwrite an existing `.env`, never bundle secrets, keep server bound to loopback by default, and fail with actionable messages when prerequisites/configuration are missing. Verification: inspect batch/PowerShell syntax and use GitHub Actions/Windows runner if available; do not claim Windows execution unless actually run. |
 The project owner explicitly authorized implementation on 2026-12-02. This supersedes the earlier review-only restriction for the scoped assignment below; all other work remains unassigned until coordinated.
 
 | Owner | Status | Exclusive task scope | Avoid overlap |

@@ -3,6 +3,7 @@
 // This module mints the ephemeral secret, builds the voice agent's prompt and tools, serves the relay
 // tools, records call start/end rows, and proxies TTS (voice preview) and STT (composer dictation).
 import { Hono } from 'hono';
+import { voiceUploadBodyLimit } from './lib/request-body-limits.js';
 import OpenAI from 'openai';
 import { db, now } from './db.js';
 import { env } from './env.js';
@@ -435,6 +436,8 @@ voiceApi.post('/preview', async (c) => {
   });
 });
 
+// Enforce the multipart transport cap before formData() buffers/parses the upload.
+voiceApi.use('/stt', voiceUploadBodyLimit);
 voiceApi.post('/stt', async (c) => {
   const form = await c.req.formData().catch(() => null);
   const file = form?.get('file');

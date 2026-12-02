@@ -10,7 +10,7 @@ import { systemPrompt } from './prompt.js';
 import { repairHistory } from './history.js';
 import { maybeCompact, noteUsage } from './memory.js';
 import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
-import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, sameApprovalActions } from './approval-batch.js';
+import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, sameApprovalActions, type ApprovalDecision } from './approval-batch.js';
 
 const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 
@@ -192,6 +192,9 @@ async function processCalls(ctx: ToolCtx, st: PendingState): Promise<boolean> {
       if (!actual.valid || !sameApprovalActions(approvedActions, actual.slugs) || !argumentsMatch) {
         decision = 'block';
         blockedReason = 'The action list or arguments no longer match the approval record. Nothing in this batch was run; request a new approval.';
+      } else if (pol.decision === 'block') {
+        decision = 'block';
+        blockedReason = pol.reason ?? 'The current tool policy blocks this action.';
       } else if (ap.status === 'denied' || ap.status === 'expired') {
         decision = 'block';
         blockedReason = 'The user declined or the approval expired. Do not retry this action.';
@@ -372,7 +375,8 @@ function describeArgs(args: any, actions: { slug: string; decision: string }[]):
 }
 
 /** Resolve an approval card from the UI. */
-export function resolveApproval(userId: string, approvalId: string, decision: 'allow' | 'always' | 'deny') {
+export function resolveApproval(userId: string, approvalId: string, decision: string) {
+  if (!isApprovalDecision(decision)) throw new Error('invalid approval decision');
   const resolve = db.transaction(() => {
     const ap = db.prepare('SELECT a.*, b.user_id FROM approvals a JOIN bots b ON b.id=a.bot_id WHERE a.id=?').get(approvalId) as any;
     if (!ap || ap.user_id !== userId) throw new Error('not found');

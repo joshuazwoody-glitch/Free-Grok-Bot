@@ -24,6 +24,15 @@ Give a Bot a job, connect the apps it needs, and follow its work in chat. Each B
 
 Orgo Teammates is a self-hosted runtime for these AI teammates that you can run and modify yourself. You bring your own API keys; conversations, settings, and agent state live in a local SQLite database.
 
+## Windows quick start
+
+1. Download the **Free-Grok-Bot-Windows** ZIP and extract it to a folder you will keep (for example, Documents\\Free-Grok-Bot).
+2. Double-click **installer.bat** once. It installs/checks Node.js, installs dependencies, builds the app, creates your private .env, and opens it so you can enter your own API keys.
+3. Save .env, then double-click **start.bat**. The server runs in the background and opens http://localhost:8787.
+4. Double-click **stop.bat** when you want to shut it down. Next time, just double-click **start.bat** again.
+
+You do not need to rerun installer.bat for normal launches. Keep the extracted folder in the same place; your .env and local database are stored there. See [the full Windows setup guide](docs/WINDOWS-PORTABLE-SETUP.md).
+
 ## Highest-priority engineering orders (owner-directed)
 
 These are the current owner-directed priorities and the source of truth for autonomous engineering work. Follow this order, register each bounded assignment in the coordination table below before coding, avoid overlapping active PR scopes, and continue to the next unfinished item after opening a draft PR. Do not stop while material work remains. Do not merge PRs without explicit owner approval.
@@ -58,7 +67,7 @@ For every task: inspect current main and open PRs first; claim scope in this REA
 
 ### Active implementation assignments
 
-| ChatGPT (GitHub-connected reviewer) | Draft PR #38; Windows CI passed | **Portable Windows ZIP launcher.** Added a first-run `download.bat` that enforces Node.js 22.22.3+, installs locked dependencies without triggering the broken `better-sqlite3@13.0.3` implicit native rebuild, generates a local `.env` secret, and guides credential setup. Fixed the production `APP_URL` rewrite to handle the commented `.env.example` line. Added a repeatable `start.bat`, setup docs, and a Windows workflow that verifies the bundled SQLite binary and packages a ZIP. | Implementation in draft [PR #38](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/38). Windows CI run [#46990928857](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/actions/runs/46990928857) passed locked dependency installation, SQLite runtime smoke test, typecheck, production build, launcher/URL validation, and ZIP artifact upload. The artifact is retained for 14 days; this is not a permanent GitHub Release, and the owner has not manually tested on their PC. Scope: `download.bat`, `start.bat`, `package.json`, `package-lock.json`, `.github/workflows/windows-portable.yml`, `docs/WINDOWS-PORTABLE-SETUP.md`, and README. |
+| ChatGPT (GitHub-connected reviewer) | Draft PR #38; installer/start/stop CI pending | **One-ZIP Windows launch flow.** Extract the ZIP, run `installer.bat` once to install prerequisites/dependencies, build, and configure credentials; use `start.bat` to launch the server in the background and `stop.bat` to stop only the recorded app process. Repeat `start.bat` on later days without reinstalling. Runtime PID/log files stay in ignored `.runtime/`; `.env` and database are preserved. | Implementation in draft [PR #38](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/38). Earlier Windows CI run [#46990928857](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/actions/runs/46990928857) verified dependency install, SQLite runtime, typecheck, build, and ZIP creation for the previous download/start-only flow. New `installer.bat`, background `start.bat`, `stop.bat`, PowerShell process-identity checks, and updated ZIP validation are awaiting Windows CI. Not a permanent GitHub Release yet. |
 The project owner explicitly authorized implementation on 2026-12-02. This supersedes the earlier review-only restriction for the scoped assignment below; all other work remains unassigned until coordinated.
 
 | Owner | Status | Exclusive task scope | Avoid overlap |
@@ -84,7 +93,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 
 Evolve this project into a polished, Grok-inspired personal AI teammate platform that combines the strongest ideas from autonomous agents, coding assistants, computer-use agents, proactive assistants, and open agent ecosystems. It should feel like one coherent product, not a collection of disconnected demos.
 
-The product should support **both local and cloud operation**, with a clear way to switch modes. For the first Windows release, prefer a portable ZIP over a full installer: the user downloads and extracts it once, runs `download.bat` once to install/check prerequisites and guide configuration, then double-clicks `start.bat` for each launch. The package should make it easy to create a desktop shortcut to `start.bat`. Keep the scripts transparent, safe to rerun, and explicit about required user-supplied provider credentials; do not bundle secrets. A signed `.exe` installer is not required for the first usable release.
+The product should support **both local and cloud operation**, with a clear way to switch modes. For the first Windows release, prefer a portable ZIP over a full installer: the user downloads and extracts it once, runs `installer.bat` once to install/check prerequisites and guide configuration, then double-clicks `start.bat` for each launch. The package should make it easy to create a desktop shortcut to `start.bat`. Keep the scripts transparent, safe to rerun, and explicit about required user-supplied provider credentials; do not bundle secrets. A signed `.exe` installer is not required for the first usable release.
 
 ### Built-in skills, libraries, and connectors
 
@@ -161,7 +170,7 @@ Each autonomous Bot has its own persistent Orgo computer. Computers are provisio
 
 ## Windows portable ZIP
 
-The planned first Windows package is a portable ZIP: extract it once, double-click `download.bat` for first-time dependency installation and build, then double-click `start.bat` each time you want to run the app. You can create a desktop shortcut to `start.bat`. The scripts keep `.env` and local app data in the extracted folder and never bundle provider credentials.
+The planned first Windows package is a portable ZIP: extract it once, double-click `installer.bat` for first-time dependency installation and build, then double-click `start.bat` each time you want to run the app. You can create a desktop shortcut to `start.bat`. The scripts keep `.env` and local app data in the extracted folder and never bundle provider credentials.
 
 The scripts and setup guide are being added in the current development branch; a ready-to-download release ZIP has **not** been published yet. See [Windows portable setup](docs/WINDOWS-PORTABLE-SETUP.md) for the intended flow and requirements.
 

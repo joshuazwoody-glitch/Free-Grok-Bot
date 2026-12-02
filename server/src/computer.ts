@@ -23,18 +23,23 @@ export const BOX_ROOT = '/root/teammates';
 export const chromeProfilePattern = (botId: string) => `user-data-dir=.*/profile[s]/${botId}`;
 const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
-/** Close only this Bot's Chrome processes; the dedicated VM and profile data remain intact. */
-export async function terminateBotBrowser(userId: string, botId: string, clearSingletonLocks = false): Promise<void> {
-  const state = botComputerState(userId, botId);
-  if (!state?.orgoId || state.status !== 'running') return;
+export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = false): string {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(botId)) throw new Error('Invalid Bot ID for browser cleanup');
   const profile = `${BOX_ROOT}/profiles/${botId}`;
   const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}/Singleton*` : '';
-  const command = [
+  return [
     'set -e',
     `pkill -f -- ${shellQuote(chromeProfilePattern(botId))} >/dev/null 2>&1 || true`,
     cleanupLocks,
     'echo __BOT_BROWSER_CLEANUP_COMPLETE__',
   ].filter(Boolean).join('; ');
+}
+
+/** Close only this Bot's Chrome processes; the dedicated VM and profile data remain intact. */
+export async function terminateBotBrowser(userId: string, botId: string, clearSingletonLocks = false): Promise<void> {
+  const state = botComputerState(userId, botId);
+  if (!state?.orgoId || state.status !== 'running') return;
+  const command = botBrowserCleanupCommand(botId, clearSingletonLocks);
   try {
     const result = await orgo.bash(state.orgoId, 'default', command, 30);
     if (!result.success || result.exit_code !== 0 || !result.output.includes('__BOT_BROWSER_CLEANUP_COMPLETE__')) {

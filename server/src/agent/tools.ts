@@ -412,6 +412,7 @@ export const TOOLS: ToolDef[] = [
       await stopBotAndWait(subId);
       try {
         await deleteBotComputer(ctx.userId, subId);
+        for (const routine of listRoutines(subId)) unscheduleRoutine(routine.id);
         return { output: deleteSubagent(ctx.botId, subId) ? 'Stopped and removed.' : 'No such subagent.' };
       } catch (e: any) {
         resumeBot(subId);

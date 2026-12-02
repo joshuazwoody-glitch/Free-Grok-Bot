@@ -57,6 +57,7 @@ This is the detailed engineering backlog for the product vision in the README. T
 - [ ] Recommend models based on detected hardware; never download large models without user confirmation.
 
 ### P0.5 Diagnostics and observability
+- [ ] **Current owner: Codex / ChatGPT — user-facing Diagnostics Settings UI.** Do not duplicate this frontend task; see active task ownership in README.md.
 - [ ] Unified activity timeline for agent steps, handoffs, tool calls, approvals, and outcomes.
 - [ ] Per-agent and per-conversation latency, duration, token usage, and estimated cost where available.
 - [ ] Approximate local model usage clearly labeled as approximate.

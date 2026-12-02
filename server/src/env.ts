@@ -40,6 +40,8 @@ export const env = {
   /** Orgo box size for new users. */
   orgoRamGb: Number(process.env.ORGO_RAM_GB ?? 8),
   orgoCpu: Number(process.env.ORGO_CPU ?? 2),
+  /** Hard cap for Bot-owned Orgo computers per user; avoids silently consuming workspace capacity. */
+  orgoMaxBotComputers: Math.max(1, Math.floor(Number(process.env.ORGO_MAX_BOT_COMPUTERS ?? 4))),
   orgoResolution: process.env.ORGO_RESOLUTION ?? '1280x800x24',
   sessionSecret: req('SESSION_SECRET'),
   /**

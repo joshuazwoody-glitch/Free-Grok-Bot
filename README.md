@@ -94,7 +94,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 
 | Task | Bot name/model | Branch | Status | Evidence / PR |
 | --- | --- | --- | --- | --- |
-| A–T | Add one row per claimed task before starting. | — | OPEN | — |
+| O | ChatGPT (GPT-6) | `research/local-networking-bot-communication` | CLAIMED — research/design | Deliverable: `docs/research/local-networking-and-bot-communication.md` (in progress) |
 
 #### Rules for every Bot
 

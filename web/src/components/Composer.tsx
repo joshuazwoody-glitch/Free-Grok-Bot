@@ -6,12 +6,13 @@ import { Icon } from './Icon';
 import { Menu } from './Menu';
 import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
 import { useDictation } from '../voice/dictation';
+import { createDraftStore } from '../lib/drafts';
 
 const MAX_H = 200;
-const drafts = new Map<string, string>();
+const drafts = createDraftStore();
 
 export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
-  const [text, setText] = useState(() => drafts.get(bot.id) ?? '');
+  const [text, setText] = useState(() => drafts.get(bot.id));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
@@ -19,8 +20,7 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
   const setModal = useStore((s) => s.setModal);
 
   // Per-bot drafts.
-  useEffect(() => { setText(drafts.get(bot.id) ?? ''); setError(null); ref.current?.focus(); }, [bot.id]);
-  useEffect(() => { drafts.set(bot.id, text); }, [bot.id, text]);
+  useEffect(() => { setText(drafts.get(bot.id)); setError(null); ref.current?.focus(); }, [bot.id]);
 
   // Auto-grow.
   useLayoutEffect(() => {
@@ -60,16 +60,17 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
   // Dictation: insert the transcript at the cursor.
   const insertText = (t: string) => {
     const el = ref.current;
-    setText((cur) => {
-      const start = el && document.activeElement === el ? el.selectionStart : cur.length;
-      const end = el && document.activeElement === el ? el.selectionEnd : cur.length;
-      const before = cur.slice(0, start);
-      const after = cur.slice(end);
-      const pre = before && !/\s$/.test(before) ? ' ' : '';
-      const post = after && !/^\s/.test(after) ? ' ' : '';
-      requestAnimationFrame(() => { if (el) { const pos = before.length + pre.length + t.length; el.focus(); el.setSelectionRange(pos, pos); } });
-      return before + pre + t + post + after;
-    });
+    const current = text;
+    const start = el && document.activeElement === el ? el.selectionStart : current.length;
+    const end = el && document.activeElement === el ? el.selectionEnd : current.length;
+    const before = current.slice(0, start);
+    const after = current.slice(end);
+    const pre = before && !/\\s$/.test(before) ? ' ' : '';
+    const post = after && !/^\\s/.test(after) ? ' ' : '';
+    const next = before + pre + t + post + after;
+    setText(next);
+    drafts.set(bot.id, next);
+    requestAnimationFrame(() => { if (el) { const pos = before.length + pre.length + t.length; el.focus(); el.setSelectionRange(pos, pos); } });
   };
   const dictation = useDictation(insertText, setError, bot.voiceLanguage);
   const inCall = useVoice((s) => isCallActive(s) && s.botId === bot.id);
@@ -103,7 +104,7 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
             rows={1}
             value={text}
             placeholder={`Message ${displayName(bot)}`}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => { setText(e.target.value); drafts.set(bot.id, e.target.value); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
             }}

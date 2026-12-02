@@ -19,7 +19,21 @@ const NATIVE_TOOLS_WITHOUT_APPROVAL = new Set([
 ]);
 
 export type NativeToolDefaultMode = 'always_allow' | 'needs_approval';
+export type NativeToolDecision = 'allow' | 'ask' | 'block';
+export type NativeToolSavedMode = NativeToolDefaultMode | 'blocked';
 
 export function nativeToolDefaultMode(toolName: string): NativeToolDefaultMode {
   return NATIVE_TOOLS_WITHOUT_APPROVAL.has(toolName) ? 'always_allow' : 'needs_approval';
+}
+
+/**
+ * Resolve the effective first-party policy. Invalid persisted values fail
+ * closed rather than accidentally granting permission after a bad migration.
+ */
+export function nativeToolDecision(toolName: string, savedMode?: string): NativeToolDecision {
+  const mode = savedMode ?? nativeToolDefaultMode(toolName);
+  if (mode === 'blocked') return 'block';
+  if (mode === 'needs_approval') return 'ask';
+  if (mode === 'always_allow') return 'allow';
+  return 'ask';
 }

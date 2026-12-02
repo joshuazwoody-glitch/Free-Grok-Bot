@@ -3,6 +3,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { token } from './ids.js';
+import { readCookieValue } from './session-cookie.js';
 import type { User } from '../types.js';
 
 const COOKIE = 'teammates_session';
@@ -35,10 +36,10 @@ export function userFromToken(t: string | undefined): User | null {
 }
 
 export function userFromCookieHeader(cookieHeader: string | undefined): User | null {
-  const parts = cookieHeader?.split(/;\s*/) ?? [];
+  // Prefer the current cookie, but safely ignore malformed values and try the legacy name.
   for (const name of [COOKIE, LEGACY_COOKIE]) {
-    const m = parts.find((p) => p.startsWith(`${name}=`));
-    if (m) return userFromToken(decodeURIComponent(m.slice(name.length + 1)));
+    const value = readCookieValue(cookieHeader, name);
+    if (value !== undefined) return userFromToken(value);
   }
   return null;
 }

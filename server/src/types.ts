@@ -89,7 +89,6 @@ export type CardBody =
       toolkit?: string;
       toolkitName?: string;
       logo?: string;
-      args: unknown;
       status: 'pending' | 'allowed' | 'always' | 'denied' | 'expired';
     }
   | {
@@ -173,6 +172,8 @@ export interface ComputerState {
   orgoId: string | null;
   error: string | null;
   screens: { botId: string; screenId: string }[];
+  /** Independent persistent computer state for each Bot; legacy shared-box fields remain for compatibility. */
+  bots?: { botId: string; orgoId: string | null; status: ComputerState['status']; error: string | null }[];
 }
 
 export interface Toolkit {

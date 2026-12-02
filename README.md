@@ -13,7 +13,7 @@
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="#development">Development</a> ·
   <a href="SECURITY.md">Security</a> ·
-  <a href="https://github.com/nickvasilescu/orgo-teammates/issues">Issues</a>
+  <a href="https://github.com/joshuazwoody-glitch/Free-Grok-Bot/issues">Issues</a>
 </p>
 
 > Independent, unofficial open-source project. Not affiliated with or endorsed by xAI or any other company named here. See the [disclaimer](#disclaimer).
@@ -30,10 +30,11 @@ These are the current owner-directed priorities and the source of truth for auto
 
 ### Critical — complete in this order
 
-1. **Real per-Bot isolation (highest priority).** Bots must not share a root Linux VM, filesystem, Chrome profile, browser process, or logged-in session. Implement one isolated persistent computer/VM/container per autonomous Bot, with Bot-scoped provisioning, storage, viewer routing, process lifecycle, and cleanup. Fail closed when provider capacity is unavailable; never fall back to a shared VM. Preserve existing shared-VM data until an explicit migration plan is approved.
-2. **Race-free screen/computer allocation.** Serialize allocation, enforce database uniqueness, never evict an active Bot, and clean up released resources. Draft PR #33 is only a partial mitigation: it prevents screen lease collisions/eviction but does not provide isolation. Verify its tests and typecheck/build.
-3. **Safe fresh-conversation and deletion lifecycle.** Clearing a conversation or deleting a Bot/subagent must stop and await its queued/running work before clearing/deleting state. Terminate its browser/Chrome processes and release its computer resources so stale tool results, browser sessions, or processes cannot leak into another conversation or Bot.
-4. **Complete approval disclosure.** Every action in a batched Composio approval request must be visible to the user before approval. Never truncate or hide actions while allowing the whole batch to be approved; add regression tests for large batches and displayed-vs-approved action identity.
+1. **True per-Bot computer isolation.** Every autonomous Bot must have its own persistent computer, filesystem, browser profile, process space, and viewer session. All computer, file, screenshot, and viewer routes must resolve through the authenticated user's ownership of that Bot. No shared-VM fallback.
+2. **Race-free computer allocation.** Use unique Bot-owned database/provider identities, coalesce duplicate provisioning for the same Bot, reserve per-user capacity transactionally, and fail safely at the configured cap. Never silently upgrade provider capacity or create a second computer for the same Bot.
+3. **Safe Fresh, stop, and delete.** Cancel queued work, abort active model work, terminate only the owning Bot's browser processes, wait for active work and cleanup to settle, expire pending approvals, and release resources. Bind delayed writes to the conversation generation so stale results cannot appear after Fresh or deletion.
+4. **Complete action approval disclosure.** Show every action and its complete non-secret arguments before approval. Redact credential fields; block instead of truncating oversized disclosures; bind consent to the exact ordered actions and raw arguments; reject invalid, expired, replayed, or changed approvals. A blocked policy always wins.
+5. **Strong authentication, security, and tenant boundaries.** Require authentication and ownership checks on protected API routes; protect and hash session tokens; enforce CSRF and exact VNC origins; keep provider keys server-side; prevent cross-user and cross-Bot file/desktop access; treat external content and skills as untrusted; and keep shell/desktop/connected-app execution behind server-enforced approval gates. Run a dependency audit and block high-severity vulnerabilities.
 
 ### Important secondary bugs — after the critical items
 
@@ -48,9 +49,15 @@ These are the current owner-directed priorities and the source of truth for auto
 
 ### Security posture and acceptance criteria
 
-The current architecture is **not production-ready** until real Bot isolation, race-free allocation, and queue-safe cleanup are implemented and verified. Separate screens are not isolation. Preserve the existing strengths: loopback-by-default, CSRF protection, HTTP-only cookies, ownership checks, parameterized SQL, and basic approval gating. Preserve the functional core agent loop (serialization, streaming, memory, and tools) while hardening its boundaries.
+The five P0 gates now have an integrated implementation and automated regression suite on `release/p0-test-integration`. CI and the Windows launcher smoke test pass. **Live Orgo provisioning/deletion and real multi-user isolation still require testing in an owner-controlled workspace before production use.** Separate screens are not isolation. Preserve loopback-by-default, CSRF protection, HTTP-only cookies, tenant-scoped SQL, hashed session tokens, exact-origin VNC checks, and server-side approval enforcement.
 
 For every task: inspect current main and open PRs first; claim scope in this README before coding; add focused regression tests; run relevant tests/typecheck/build when execution is available; record exact commands and truthful results; open a draft PR; update this README with the PR and remaining risks. Never claim tests passed unless actually run. Never merge without explicit owner approval.
+
+## Windows portable test build
+
+The integrated P0 test branch produces a portable Windows ZIP. Extract it, double-click `installer.bat` once, enter your provider credentials in the private `.env` file, then use `start.bat` and `stop.bat` for later runs. The installer checks Node.js, installs locked dependencies, typechecks, and builds the app; CI also smoke-tests the actual background start/stop scripts on Windows.
+
+**Important:** this test build uses xAI, Composio, and Orgo cloud services. Provider accounts/keys are required and computer/API usage may incur charges. It is **not** the promised fully free local hypervisor/runtime; that remains a separate unfinished product requirement. Do not expose the local server to your network or public internet.
 
 ## Product vision and planning board
 
@@ -72,9 +79,11 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 | ChatGPT (GitHub-connected reviewer) | Draft PR #14; verification pending | **Harden frontend SSE connection lifecycle.** Make the browser event-stream client ignore callbacks from obsolete EventSource instances, prevent duplicate/manual retries, and ensure cleanup cancels pending reconnects and closes the active stream. Preserve native EventSource retry behavior for transient `CONNECTING` errors; only schedule bounded backoff when the source is actually `CLOSED`. Add deterministic regression tests for stale callbacks, retry scheduling, reconnect resync, and cleanup. | Implementation in draft [PR #14](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/14). Tests, typecheck, and build have not been run. Limit changes to `web/src/lib/events.ts` and `web/src/lib/events.test.mjs`; do not modify server-side hub/SSE wire format, API routes, auth, or store event semantics. |
 | ChatGPT (GitHub-connected reviewer) | Draft PR #17; verification pending | **Preserve per-Bot composer drafts when switching Bots.** Fix the draft lifecycle so restoring the newly selected Bot's draft cannot overwrite it with the previous Bot's text during React effect ordering. Persist edits (including dictation insertions), clear only the sent Bot's draft after a successful send, and retain the draft on send failure. Add focused unit tests for the draft store behavior. | Implementation in draft [PR #17](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/17). Test command: `node --import tsx --test web/src/lib/drafts.test.mjs` (not yet run); typecheck and build also unverified. Scope: `web/src/components/Composer.tsx`, `web/src/lib/drafts.ts`, and `web/src/lib/drafts.test.mjs`. |
 | ChatGPT (GitHub-connected reviewer) | Draft PR #19; verification pending | **Make modal keyboard focus handling accessible.** Trap Tab/Shift+Tab inside the active dialog; use one filtered set of visible, enabled focusable elements for initial focus and wrapping; contain focus when no child is focusable; restore the opener without effect churn. Preserve Escape and scrim-close behavior. | Implementation in draft [PR #19](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/19). Test command: `node --import tsx --test web/src/components/modals/focus.test.mjs` (not yet run); typecheck and build also unverified. Scope: `web/src/components/modals/Modal.tsx`, `web/src/components/modals/focus.ts`, and `web/src/components/modals/focus.test.mjs`. |
-| ChatGPT (GitHub-connected reviewer) | Draft PR #33; focused tests/typecheck/build pending | **Prevent concurrent Bots from sharing one desktop lease.** Serialize screen allocation per user, add a SQLite unique index for `(user_id, screen_id)` (repairing legacy duplicates deterministically), use `INSERT` rather than replacement, and fail closed when all four screens are assigned. This intentionally refuses screen eviction instead of risking an active Bot's desktop. | Implementation in draft [PR #33](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/33). Focused test: `node --import tsx --test server/src/lib/keyed-lock.test.mjs` (not run). A TypeScript generic declaration defect in the test helper was corrected in commit `8d468ae`; typecheck/build remain unverified. Scope: `server/src/computer.ts`, `server/src/db.ts`, `server/src/lib/keyed-lock.ts`, and its test. **This is only a race/lease mitigation: Bots still share one root VM and are not isolated.** |
-| ChatGPT (GitHub-connected reviewer) | In progress; stacked on PR #33 | **Replace shared per-user Orgo VM with one isolated persistent Orgo computer per autonomous Bot.** Add Bot-owned computer identity/storage, route every computer action and viewer to that Bot's VM, make lifecycle/idle state Bot-scoped, and fail closed when Orgo capacity is unavailable (never fall back to the shared legacy VM). Preserve the old shared VM untouched for a later explicit data migration. | Stacked branch based on `work/safe-screen-allocation` / PR #33 because the migration necessarily extends its `computer.ts` and `db.ts` changes. Scope also includes `server/src/agent/tools.ts`, `server/src/routes.ts`, `server/src/routes-config.ts`, `server/src/vnc.ts`, `server/src/idle.ts`, shared/frontend computer state and API. Lazy provisioning only; no VMs are created during this code change. Orgo capacity/cost limits must be surfaced; no silent auto-upgrade or shared fallback. |
-| ChatGPT (GitHub-connected reviewer) | PR #37; focused queue tests, typecheck, and production build pass in CI | **Safe Bot stop/clear/delete lifecycle.** Added a per-Bot serial queue with cancellation and a drain barrier; fresh conversation and Bot/subagent deletion wait for work to settle before destructive state changes. | Implementation in draft [PR #37](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/37). CI run [#46987248419](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/actions/runs/46987248419) passes `npm ci`, focused queue tests, typecheck, and production build. Does not solve per-Bot computer isolation. |
+| ChatGPT (GitHub-connected reviewer) | Superseded by PR #39; do not merge independently | **Prevent concurrent Bots from sharing one desktop lease.** PR #33 introduced a screen-lease mitigation, but PR #39 replaces the shared VM/screen model entirely with a dedicated computer and default display per Bot, plus transactional per-user capacity reservation. The old lease implementation is no longer the target architecture. | [PR #33](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/33) is superseded on the isolated-computer path by [PR #39](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/39). Do not merge PR #33 independently; rebase/review only if a remaining part is still needed after PR #39. |
+| ChatGPT (GitHub-connected reviewer) | PR #39; expanded security regression suite running | **P0: independent Bot PCs, race-free allocation, safe destructive lifecycle, and tenant security.** Each Bot gets a dedicated persistent Orgo computer; browser, shell, files, screenshots, viewer, and idle lifecycle resolve only to that Bot's computer. Capacity is reserved transactionally with a hard cap and no shared fallback. Fresh/delete drain queued work; delayed writes are generation-bound so old results cannot overwrite a new conversation or a deleted Bot. VNC upgrades now require an allowed Origin; session-cookie parsing fails closed; Bot ownership lookups are tenant-scoped across core, settings, and voice routes. Saved skills and external/tool content are explicitly untrusted; shell/desktop/connected-app actions remain subject to server-side approvals. | Implementation in [PR #39](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/39), branch `fix/p0-independent-computer-per-bot`, stacked on PR #37. Added regression suites for capacity, mocked provider isolation/deletion, queue drain, VNC Origin, stale generation writes, session cookies, cross-tenant Bot lookup, and untrusted skill context. CI run [#46989322656](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/actions/runs/46989322656) passed the earlier computer/lifecycle suite; the expanded security suite is awaiting its latest run. Live Orgo provisioning/VNC/deletion and a real multi-user isolation test still require owner-run infrastructure. No live Orgo computers were created during code changes. |
+| ChatGPT (GitHub-connected reviewer) | PR #37; queue regression tests, typecheck, and production build passed in CI | **Safe Bot stop/clear/delete lifecycle.** Added a per-Bot serial queue with cancellation and a drain barrier; Fresh and Bot/subagent deletion wait for queued/running work to settle before destructive changes. | [PR #37](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/37); CI run [#46987388119](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/actions/runs/46987388119) passed install, focused tests, typecheck, and build. No merge performed. |
+| ChatGPT (GitHub-connected reviewer) | PR #40; exact-argument approval tests, typecheck, and production build passed in CI | **P0: complete action approval disclosure and replay protection.** Display every action and all non-secret arguments; redact secret-like fields; block rather than truncate oversized disclosures; bind approval to the exact raw arguments and ordered action sequence; reject invalid decisions, expired approvals, replay races, and current blocked policies. | [PR #40](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/pull/40), stacked on PR #2. CI run [#46990665127](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/actions/runs/46990665127) passed install, native policy tests, batch approval tests, typecheck, and production build. |
+| ChatGPT (GitHub-connected reviewer) | In progress — remaining P0 extension, branch to be stacked here | **Cross-process allocation and defense-in-depth tenant boundaries.** Add a durable SQLite provisioning claim so separate server processes cannot create duplicate computers for one Bot; add database owner triggers; make config-router auth catch-all; require exact configured VNC origins. Existing PR #39 ownership helper and session-cookie work are retained, not duplicated. | Scope: `server/src/computer-capacity.ts`, `server/src/computer.ts`, `server/src/db.ts`, `server/src/vnc-origin.ts`, `server/src/routes-config.ts`, and focused tests. Do not modify agent queue/approval or other concurrent PR scopes. |
 | Other AI bots | Available | Choose a different, non-overlapping task and register it here before implementation. | Do not duplicate the active task above. |
 
 **Working branch:** `work/native-tool-approval-gates`  
@@ -157,17 +166,17 @@ The owner has approved the product direction and the specific implementation ass
 - **Keep context.** Bots retain durable memories, recall earlier facts, and compact long conversations.
 - **Talk it through.** Realtime voice calls hand tasks to the same Bot runtime. Voice selection, speed, previews, and push-to-talk dictation are included.
 
-Each user's Bots share one Orgo VM, with up to four separate Bot desktops active at once. Idle computers can sleep and wake when needed.
+Each autonomous Bot has its own persistent Orgo computer. Computers are provisioned on first use, subject to the per-user `ORGO_MAX_BOT_COMPUTERS` limit (default 4); idle computers can sleep and wake when needed.
 
 ## Quick start
 
 ### 1. Get the project
 
-Install **Node.js 22.22 or newer**, then:
+Install **Node.js 22.22.3 or newer**, then:
 
 ```bash
-git clone https://github.com/nickvasilescu/orgo-teammates.git
-cd orgo-teammates
+git clone https://github.com/joshuazwoody-glitch/Free-Grok-Bot.git
+cd Free-Grok-Bot
 npm ci
 cp .env.example .env
 ```
@@ -275,7 +284,7 @@ The separate `tests/voice-call.mjs` script is a development harness for two-way 
 
 ### Contributing
 
-Bug reports, improvements, and pull requests are welcome. For a bug, include the steps to reproduce, expected behavior, Node version, and relevant logs with secrets removed. For larger changes, open an [issue](https://github.com/nickvasilescu/orgo-teammates/issues) first to discuss the approach.
+Bug reports, improvements, and pull requests are welcome. For a bug, include the steps to reproduce, expected behavior, Node version, and relevant logs with secrets removed. For larger changes, open an [issue](https://github.com/joshuazwoody-glitch/Free-Grok-Bot/issues) first to discuss the approach.
 
 Please report security problems privately as described in [SECURITY.md](SECURITY.md), not in issues or video comments.
 
@@ -291,10 +300,10 @@ Configuration options for idle suspension, memory consolidation, and history com
 
 ## Upgrading from grokbot-clone
 
-This project was previously published as `grokbot-clone`. GitHub redirects the old repository URL, but you can point your clone at the new one:
+This project was previously published under the `orgo-teammates` name. To point an existing clone at this repository:
 
 ```bash
-git remote set-url origin https://github.com/nickvasilescu/orgo-teammates.git
+git remote set-url origin https://github.com/joshuazwoody-glitch/Free-Grok-Bot.git
 ```
 
 Existing installs keep working without changes:

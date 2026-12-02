@@ -2,17 +2,21 @@ import { db, now } from './db.js';
 import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { orgo, OrgoError } from './orgo.js';
-import { getLive } from './store.js';
 import type { ComputerState } from './types.js';
+import { reserveBotComputerSlot } from './computer-capacity.js';
 
 /**
- * One Orgo Linux computer per user (the "box"). Every bot gets its own Orgo screen
- * (separate X server) on that box, up to Orgo's 4-screen limit; past that, screens
- * are leased least-recently-used.
+ * Each autonomous Bot owns one persistent Orgo Linux computer. The old per-user
+ * shared-computer table is deliberately left untouched for an explicit migration.
  */
 
-const MAX_SCREENS = 4;
-const inflight = new Map<string, Promise<string>>();
+const botInflight = new Map<string, Promise<string>>();
+const botSuspending = new Map<string, Promise<void>>();
+const deletingBotComputers = new Set<string>();
+
+class BotComputerProvisioningInProgressError extends Error {
+  constructor() { super('This Bot computer is already being provisioned by another server process. Retry shortly.'); }
+}
 
 /** Per-bot Chrome profiles and Library files live under this directory on the box. */
 export const BOX_ROOT = '/root/teammates';
@@ -21,38 +25,68 @@ export const BOX_ROOT = '/root/teammates';
  * "profile[s]" keeps the pattern from matching the shell command that contains it.
  */
 export const chromeProfilePattern = (botId: string) => `user-data-dir=.*/profile[s]/${botId}`;
+const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
-const linkedBoxes = new Set<string>();
-/**
- * Boxes created before the rename keep their data in /root/grokbot. Point BOX_ROOT at it once per box
- * (a symlink, so nothing moves and running Chrome profiles stay intact).
- */
-export async function linkLegacyBoxRoot(computerId: string): Promise<void> {
-  if (linkedBoxes.has(computerId)) return;
+export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = false): string {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(botId)) throw new Error('Invalid Bot ID for browser cleanup');
+  const profile = `${BOX_ROOT}/profiles/${botId}`;
+  const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}/Singleton*` : '';
+  return [
+    'set -e',
+    `pkill -f -- ${shellQuote(chromeProfilePattern(botId))} >/dev/null 2>&1 || true`,
+    cleanupLocks,
+    'echo __BOT_BROWSER_CLEANUP_COMPLETE__',
+  ].filter(Boolean).join('; ');
+}
+
+/** Close only this Bot's Chrome processes; the dedicated VM and profile data remain intact. */
+export async function terminateBotBrowser(userId: string, botId: string, clearSingletonLocks = false): Promise<void> {
+  const state = botComputerState(userId, botId);
+  if (!state?.orgoId || state.status !== 'running') return;
+  const command = botBrowserCleanupCommand(botId, clearSingletonLocks);
   try {
-    await orgo.bash(computerId, undefined, `if [ -d /root/grokbot ] && [ ! -e ${BOX_ROOT} ]; then ln -s /root/grokbot ${BOX_ROOT}; fi; echo ok`, 30);
-    linkedBoxes.add(computerId);
-  } catch { /* retried on the next call */ }
-}
-
-function rowFor(userId: string) {
-  let r = db.prepare('SELECT * FROM computers WHERE user_id=?').get(userId) as any;
-  if (!r) {
-    db.prepare("INSERT INTO computers(user_id,status,updated_at) VALUES (?, 'absent', ?)").run(userId, now());
-    r = db.prepare('SELECT * FROM computers WHERE user_id=?').get(userId);
+    const result = await orgo.bash(state.orgoId, 'default', command, 30);
+    if (!result.success || result.exit_code !== 0 || !result.output.includes('__BOT_BROWSER_CLEANUP_COMPLETE__')) {
+      throw new Error(result.output || 'Browser cleanup did not complete successfully.');
+    }
+  } catch (error) {
+    if (error instanceof OrgoError && error.status === 404) {
+      db.prepare("UPDATE bot_computers SET orgo_id=NULL,status='absent',error=NULL,updated_at=? WHERE bot_id=? AND user_id=?")
+        .run(now(), botId, userId);
+      hub.emit(userId, { type: 'computer', state: computerState(userId) });
+      return;
+    }
+    throw error;
   }
-  return r;
 }
 
-function setStatus(userId: string, status: ComputerState['status'], extra: { orgoId?: string; error?: string | null } = {}) {
-  db.prepare('UPDATE computers SET status=?, orgo_id=COALESCE(?, orgo_id), error=?, updated_at=? WHERE user_id=?').run(status, extra.orgoId ?? null, extra.error ?? null, now(), userId);
-  hub.emit(userId, { type: 'computer', state: computerState(userId) });
+
+export interface BotComputerState {
+  botId: string;
+  orgoId: string | null;
+  status: ComputerState['status'];
+  error: string | null;
 }
 
+export function botComputerState(userId: string, botId: string): BotComputerState | null {
+  const r = db.prepare('SELECT bot_id, orgo_id, status, error FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
+  return r ? { botId: r.bot_id, orgoId: r.orgo_id, status: r.status, error: r.error } : null;
+}
+
+/** Aggregate Bot-owned computers for the existing global viewer/status store. */
 export function computerState(userId: string): ComputerState {
-  const r = rowFor(userId);
-  const screens = (db.prepare('SELECT bot_id, screen_id FROM screens WHERE user_id=?').all(userId) as any[]).map((s) => ({ botId: s.bot_id, screenId: s.screen_id }));
-  return { status: r.status, orgoId: r.orgo_id, error: r.error, screens };
+  const bots = (db.prepare('SELECT bot_id, orgo_id, status, error FROM bot_computers WHERE user_id=? ORDER BY bot_id').all(userId) as any[])
+    .map((r) => ({ botId: r.bot_id, orgoId: r.orgo_id, status: r.status, error: r.error })) as BotComputerState[];
+  const priority: ComputerState['status'][] = ['creating', 'starting', 'resuming', 'suspending', 'running', 'error', 'stopped', 'suspended', 'absent'];
+  const status = priority.find((s) => bots.some((b) => b.status === s)) ?? 'absent';
+  const errors = bots.filter((b) => b.error).map((b) => b.error);
+  return {
+    status,
+    orgoId: null,
+    error: errors.length ? errors.join('; ').slice(0, 500) : null,
+    screens: bots.filter((b) => b.orgoId).map((b) => ({ botId: b.botId, screenId: 'default' })),
+    bots,
+  };
 }
 
 let workspaceId = env.orgoWorkspaceId;
@@ -77,62 +111,132 @@ function mapStatus(s: string): ComputerState['status'] {
   return 'starting';
 }
 
-/** Make sure the user's box exists and is running. Returns the Orgo computer UUID. */
-export function ensureComputer(userId: string): Promise<string> {
-  const existing = inflight.get(userId);
+function botRowFor(userId: string, botId: string) {
+  const bot = db.prepare('SELECT id, name FROM bots WHERE id=? AND user_id=?').get(botId, userId) as any;
+  if (!bot) throw new Error('Bot not found');
+  let row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
+  if (!row) {
+    // INSERT OR IGNORE handles two processes racing to create the same Bot's initial row.
+    db.prepare("INSERT OR IGNORE INTO bot_computers(bot_id,user_id,status,updated_at) VALUES (?,?,'absent',?)").run(botId, userId, now());
+    row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId);
+  }
+  return { bot, row };
+}
+
+function setBotStatus(userId: string, botId: string, status: ComputerState['status'], extra: { orgoId?: string | null; error?: string | null } = {}) {
+  db.prepare('UPDATE bot_computers SET status=?, orgo_id=COALESCE(?, orgo_id), error=?, updated_at=? WHERE bot_id=? AND user_id=?')
+    .run(status, extra.orgoId ?? null, extra.error ?? null, now(), botId, userId);
+  hub.emit(userId, { type: 'computer', state: computerState(userId) });
+}
+
+
+/** Provision or wake exactly one persistent Orgo computer for this Bot. Never use the legacy shared box. */
+export function ensureBotComputer(userId: string, botId: string): Promise<string> {
+  if (deletingBotComputers.has(botId)) return Promise.reject(new Error('Bot computer is being deleted'));
+  const existing = botInflight.get(botId);
   if (existing) return existing;
   const p = (async () => {
-    await suspending.get(userId)?.catch(() => {});
-    const r = rowFor(userId);
+    await botSuspending.get(botId)?.catch(() => {});
+    const { bot } = botRowFor(userId, botId);
+    let row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
     try {
-      if (!r.orgo_id) {
+      if (!row.orgo_id) {
         await ensureWorkspace();
-        setStatus(userId, 'creating');
-        const user = db.prepare('SELECT email FROM users WHERE id=?').get(userId) as any;
-        const name = `teammates-${(user?.email ?? userId).split('@')[0].replace(/[^a-zA-Z0-9-]/g, '-').slice(0, 30)}-${userId.slice(-6)}`;
-        const c = await orgo.createComputer(name, `teammates-box-${userId}`);
-        setStatus(userId, mapStatus(c.status), { orgoId: c.id });
-        await prepareBox(c.id);
-        setStatus(userId, 'running', { orgoId: c.id });
-        return c.id;
+        const reservation = reserveBotComputerSlot(db as any, userId, botId, env.orgoMaxBotComputers);
+        if (reservation.kind === 'busy') throw new BotComputerProvisioningInProgressError();
+        hub.emit(userId, { type: 'computer', state: computerState(userId) });
+        if (reservation.kind === 'reserved') {
+          const safeName = String(bot.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'bot';
+          const created = await orgo.createComputer(`teammates-${safeName}-${botId.slice(-8)}`, `teammates-bot-${botId}`);
+          setBotStatus(userId, botId, mapStatus(created.status), { orgoId: created.id });
+          if (created.status !== 'running') await waitRunning(created.id);
+          await prepareBox(created.id);
+          setBotStatus(userId, botId, 'running', { orgoId: created.id });
+          return created.id;
+        }
+        // Another process completed the create after our first read. Continue by waking that VM.
+        row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
       }
-      const c = await orgo.getComputer(r.orgo_id);
+      if (!row?.orgo_id) throw new Error('Bot computer reservation completed without a provider computer ID');
+      const c = await orgo.getComputer(row.orgo_id);
       if (c.status === 'running') {
-        if (r.status !== 'running') setStatus(userId, 'running');
+        if (row.status !== 'running') setBotStatus(userId, botId, 'running');
         return c.id;
       }
       if (c.status === 'suspended' || c.status === 'suspending' || c.asleep) {
-        const t0 = Date.now();
-        console.log(`[computer] resume user=${userId} computer=${c.id} (was ${c.status}${c.asleep ? `, asleep in ${c.asleep.where}` : ''})`);
-        setStatus(userId, 'resuming');
-        // Let an in-flight suspend settle first; resuming mid-suspend can be rejected.
-        for (let i = 0; i < 40 && (await orgo.getComputer(c.id)).status === 'suspending'; i++) await new Promise((res) => setTimeout(res, 3000));
+        setBotStatus(userId, botId, 'resuming');
+        for (let i = 0; i < 40 && (await orgo.getComputer(c.id)).status === 'suspending'; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+        }
         await orgo.resume(c.id);
         await waitRunning(c.id);
-        console.log(`[computer] resumed user=${userId} in ${Math.round((Date.now() - t0) / 1000)}s`);
       } else if (c.status === 'frozen' || c.status === 'stopped' || c.status === 'error') {
-        setStatus(userId, 'starting');
+        setBotStatus(userId, botId, 'starting');
         await orgo.start(c.id);
         await waitRunning(c.id);
       } else {
-        setStatus(userId, mapStatus(c.status));
+        setBotStatus(userId, botId, mapStatus(c.status));
         await waitRunning(c.id);
       }
-      setStatus(userId, 'running');
+      setBotStatus(userId, botId, 'running');
       return c.id;
     } catch (e: any) {
+      // Do not overwrite another process's in-progress reservation with an error state.
+      if (e instanceof BotComputerProvisioningInProgressError) throw e;
       if (e instanceof OrgoError && e.status === 404) {
-        // Computer was deleted out from under us: forget it so the next call recreates it.
-        db.prepare("UPDATE computers SET orgo_id=NULL, status='absent' WHERE user_id=?").run(userId);
-        db.prepare('DELETE FROM screens WHERE user_id=?').run(userId);
+        db.prepare("UPDATE bot_computers SET orgo_id=NULL, status='absent', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?").run(now(), botId, userId);
       }
-      setStatus(userId, 'error', { error: String(e?.message ?? e) });
+      setBotStatus(userId, botId, 'error', { error: String(e?.message ?? e) });
       throw e;
     } finally {
-      inflight.delete(userId);
+      botInflight.delete(botId);
     }
   })();
-  inflight.set(userId, p);
+  botInflight.set(botId, p);
+  return p;
+}
+
+/** Delete only this Bot's dedicated provider computer. Legacy shared computers are never touched. */
+export async function deleteBotComputer(userId: string, botId: string): Promise<void> {
+  deletingBotComputers.add(botId);
+  try {
+    await botInflight.get(botId)?.catch(() => {});
+    await botSuspending.get(botId)?.catch(() => {});
+    const state = botComputerState(userId, botId);
+    if (state?.orgoId) {
+      try {
+        await orgo.deleteComputer(state.orgoId);
+      } catch (e) {
+        if (!(e instanceof OrgoError && e.status === 404)) throw e;
+      }
+    }
+    db.prepare('DELETE FROM bot_computers WHERE bot_id=? AND user_id=?').run(botId, userId);
+    hub.emit(userId, { type: 'computer', state: computerState(userId) });
+  } finally {
+    deletingBotComputers.delete(botId);
+  }
+}
+
+/** Suspend one Bot's computer; callers must first confirm that Bot has no active work or viewers. */
+export function suspendBotComputer(userId: string, botId: string, reason = 'manual'): Promise<void> {
+  if (deletingBotComputers.has(botId)) return Promise.resolve();
+  const existing = botSuspending.get(botId);
+  if (existing) return existing;
+  const p = (async () => {
+    const state = botComputerState(userId, botId);
+    if (!state?.orgoId) return;
+    console.log(`[computer] suspend bot=${botId} computer=${state.orgoId} reason=${reason}`);
+    setBotStatus(userId, botId, 'suspending');
+    try {
+      await orgo.suspend(state.orgoId);
+      setBotStatus(userId, botId, 'suspended');
+    } catch (e: any) {
+      setBotStatus(userId, botId, 'running', { error: String(e?.message ?? e) });
+      throw e;
+    }
+  })();
+  botSuspending.set(botId, p);
+  p.finally(() => botSuspending.delete(botId)).catch(() => {});
   return p;
 }
 
@@ -153,101 +257,24 @@ async function prepareBox(id: string) {
   } catch { /* non-fatal */ }
 }
 
-/** Get (or lease) this bot's screen on the box. */
+/** Get this Bot's isolated computer and its default display. */
 export async function screenFor(userId: string, botId: string): Promise<{ computerId: string; screenId: string }> {
-  const computerId = await ensureComputer(userId);
-  await linkLegacyBoxRoot(computerId);
-  const mine = db.prepare('SELECT screen_id FROM screens WHERE bot_id=?').get(botId) as any;
-  if (mine) {
-    try {
-      await orgo.getScreen(computerId, mine.screen_id);
-      db.prepare('UPDATE screens SET last_used_at=? WHERE bot_id=?').run(now(), botId);
-      return { computerId, screenId: mine.screen_id };
-    } catch {
-      db.prepare('DELETE FROM screens WHERE bot_id=?').run(botId);
-    }
-  }
-  // Primary bot uses the box's default screen.
-  const bot = db.prepare('SELECT is_primary FROM bots WHERE id=?').get(botId) as any;
-  const leased = db.prepare('SELECT bot_id, screen_id, last_used_at FROM screens WHERE user_id=? ORDER BY last_used_at ASC').all(userId) as any[];
-  const taken = new Set(leased.map((l) => l.screen_id));
-  let screenId: string | null = null;
-  if (bot?.is_primary && !taken.has('default')) screenId = 'default';
-  if (!screenId) {
-    const existing = await orgo.listScreens(computerId);
-    const free = existing.find((s) => !taken.has(s.id) && (s.id !== 'default' || !leased.length));
-    if (free) screenId = free.id;
-    else if (existing.length < MAX_SCREENS) screenId = (await orgo.createScreen(computerId)).id;
-    else {
-      // Evict the least-recently-used idle bot's lease (never one mid-turn), and close its browser
-      // so the next bot doesn't inherit another bot's windows. Its Chrome profile stays on disk.
-      const victim = leased.find((l) => !getLive(l.bot_id).isRunning && l.screen_id !== 'default') ?? leased.find((l) => l.screen_id !== 'default') ?? leased[0];
-      db.prepare('DELETE FROM screens WHERE bot_id=?').run(victim.bot_id);
-      screenId = victim.screen_id;
-      try { await orgo.bash(computerId, screenId!, `pkill -f "${chromeProfilePattern(victim.bot_id)}" || true`, 20); } catch { /* best effort */ }
-    }
-  }
-  db.prepare('INSERT OR REPLACE INTO screens(bot_id,user_id,screen_id,last_used_at) VALUES (?,?,?,?)').run(botId, userId, screenId, now());
-  if (screenId !== 'default') await prepareScreen(computerId, screenId!);
-  hub.emit(userId, { type: 'computer', state: computerState(userId) });
-  return { computerId, screenId: screenId! };
+  // Each Bot owns a separate Orgo computer and uses only that computer's default display.
+  const computerId = await ensureBotComputer(userId, botId);
+  return { computerId, screenId: 'default' };
 }
-
-/** Orgo's extra screens start as a bare X display (black); give them the normal desktop and wallpaper. */
-async function prepareScreen(computerId: string, screenId: string) {
-  try {
-    const display = `:${screenId.replace('screen-', '')}`;
-    // xfwm4's compositor paints over the root window, so run a desktop (wallpaper) on this display.
-    // xfdesktop is single-instance per D-Bus session, hence a private session per screen.
-    const pid = `/tmp/teammates-desktop-${display.slice(1)}.pid`;
-    const legacyPid = `/tmp/grokbot-desktop-${display.slice(1)}.pid`; // desktops started before the rename
-    await orgo.bash(
-      computerId,
-      screenId,
-      `export DISPLAY=${display}; if { [ -f ${pid} ] && kill -0 $(cat ${pid}); } 2>/dev/null || { [ -f ${legacyPid} ] && kill -0 $(cat ${legacyPid}); } 2>/dev/null; then echo running; else ` +
-        `(setsid nohup dbus-run-session -- xfdesktop --disable-wm-check >/tmp/teammates-desktop-${display.slice(1)}.log 2>&1 < /dev/null & echo $! > ${pid}); sleep 2; echo started; fi`,
-      30,
-    );
-  } catch { /* cosmetic; ignore */ }
-}
-
-const suspending = new Map<string, Promise<void>>();
-
-export function suspendComputer(userId: string, reason = 'manual'): Promise<void> {
-  const existing = suspending.get(userId);
-  if (existing) return existing;
-  const p = (async () => {
-    const r = rowFor(userId);
-    if (!r.orgo_id) return;
-    console.log(`[computer] suspend user=${userId} computer=${r.orgo_id} reason=${reason}`);
-    setStatus(userId, 'suspending');
-    try {
-      await orgo.suspend(r.orgo_id);
-      setStatus(userId, 'suspended');
-      console.log(`[computer] suspended user=${userId}`);
-    } catch (e: any) {
-      console.warn(`[computer] suspend failed user=${userId}: ${e?.message ?? e}`);
-      setStatus(userId, 'running', { error: String(e?.message ?? e) });
-      throw e;
-    }
-  })();
-  suspending.set(userId, p);
-  p.finally(() => suspending.delete(userId)).catch(() => {});
-  return p;
-}
-
 /** Refresh status from Orgo (cheap; used when the UI opens). */
 export async function refreshComputer(userId: string): Promise<ComputerState> {
-  const r = rowFor(userId);
-  if (r.orgo_id) {
+  const rows = db.prepare('SELECT bot_id, orgo_id, status FROM bot_computers WHERE user_id=? AND orgo_id IS NOT NULL').all(userId) as any[];
+  for (const row of rows) {
     try {
-      const c = await orgo.getComputer(r.orgo_id);
-      const s = mapStatus(c.asleep ? 'suspended' : c.status);
-      if (s !== r.status) setStatus(userId, s);
+      const c = await orgo.getComputer(row.orgo_id);
+      const status = mapStatus(c.asleep ? 'suspended' : c.status);
+      if (status !== row.status) setBotStatus(userId, row.bot_id, status);
     } catch (e: any) {
       if (e instanceof OrgoError && e.status === 404) {
-        db.prepare("UPDATE computers SET orgo_id=NULL, status='absent' WHERE user_id=?").run(userId);
-        db.prepare('DELETE FROM screens WHERE user_id=?').run(userId);
+        db.prepare("UPDATE bot_computers SET orgo_id=NULL, status='absent', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?")
+          .run(now(), row.bot_id, userId);
       }
     }
   }

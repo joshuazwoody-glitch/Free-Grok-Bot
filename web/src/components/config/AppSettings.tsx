@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import type { Toolkit } from '@shared/types';
 import { BotAvatarFor } from '../../avatar/BotAvatar';
 import { configApi, type ComputerDetails } from '../../lib/configApi';
-import { relativeShort } from '../../lib/time';
 import { useConfigUI, type AppSection, type Theme } from '../../configStore';
 import { useStore } from '../../store';
 import { computerStatusText } from '../DetailsPanel';
@@ -101,80 +100,97 @@ function GeneralSection() {
 
 // ---------------------------------------------------------------------------
 
-const screenLabel = (id: string) => (id === 'default' ? 'Main screen' : `Screen ${Number(id.replace('screen-', '')) - 98 || id}`);
-
 function ComputerSection() {
   const computer = useStore((s) => s.computer);
   const bots = useStore((s) => s.bots);
   const [details, setDetails] = useState<ComputerDetails | null>(null);
-  const [busy, setBusy] = useState<'wake' | 'sleep' | null>(null);
+  const [busy, setBusy] = useState<{ botId: string; kind: 'wake' | 'sleep' } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const load = useCallback(() => { configApi.computerDetails().then(setDetails).catch(() => {}); }, []);
-  useEffect(() => { load(); }, [load, computer?.status, computer?.screens.length]);
+  useEffect(() => { load(); }, [load, computer?.status, computer?.bots?.length]);
 
-  const status = computer?.status ?? details?.computer.status;
-  const running = status === 'running';
-  const transitioning = status === 'starting' || status === 'resuming' || status === 'creating' || status === 'suspending';
-  const act = async (kind: 'wake' | 'sleep') => {
-    setBusy(kind); setNote(null);
-    try { kind === 'wake' ? await configApi.wake() : await configApi.sleep(); }
-    catch (e) { setNote((e as Error).message); }
-    finally { setBusy(null); }
+  const byId = new Map((details?.computers ?? []).map((item) => [item.botId, item]));
+  const act = async (botId: string, kind: 'wake' | 'sleep') => {
+    setBusy({ botId, kind });
+    setNote(null);
+    try {
+      if (kind === 'wake') await configApi.wake(botId);
+      else await configApi.sleep(botId);
+      await load();
+      await useStore.getState().loadComputer();
+    } catch (e) {
+      setNote((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
   };
-  const byId = new Map(bots.map((b) => [b.id, b]));
 
   return (
     <>
-      <PageHead title="Computer" sub="Your Bots share one cloud computer. Each Bot works on its own screen." />
+      <PageHead title="Bot computers" sub="Each Bot gets its own persistent computer, browser profile, files and desktop. Computers are created only when a Bot first needs one." />
       <section className="cfg-section">
         <div className="cfg-card">
           <div className="cfg-row">
-            <span className={`computer-status-dot is-${running ? 'on' : transitioning ? 'busy' : 'off'}`} aria-hidden />
             <div className="cfg-row__text">
-              <div className="cfg-row__title">Bots’ computer · {computerStatusText(computer ?? null)}</div>
-              <div className="cfg-row__sub">
-                {details ? `Goes to sleep after ${details.hibernation.idleMinutes} idle minutes when nobody is watching. Starts again on its own once a Bot has work.` : 'Checking…'}
+              <div className="cfg-row__title">
+                {details ? `${details.capacity.allocatedBotComputers} of ${details.capacity.maxBotComputers} Bot computers allocated` : 'Checking computer capacity…'}
               </div>
+              <div className="cfg-row__sub">{details?.capacity.note ?? 'Checking your configured safety cap.'}</div>
             </div>
-            {running || status === 'suspending' ? (
-              <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!running || !!busy} onClick={() => act('sleep')}>{busy === 'sleep' || status === 'suspending' ? 'Going to sleep…' : 'Sleep'}</button>
-            ) : (
-              <button type="button" className="cfg-btn cfg-btn--primary" disabled={transitioning || !!busy} onClick={() => act('wake')}>{busy === 'wake' || transitioning ? 'Waking…' : 'Wake'}</button>
-            )}
           </div>
-          {computer?.error && status === 'error' && <div className="cfg-error cfg-error--inset">{computer.error}</div>}
+          {details?.legacySharedComputer?.preserved && (
+            <div className="cfg-error cfg-error--inset">
+              A legacy shared computer is being preserved and has not been migrated or deleted. Its existing files remain on that old computer; it may still count toward your Orgo workspace capacity and billing.
+            </div>
+          )}
           {note && <div className="cfg-error cfg-error--inset">{note}</div>}
         </div>
       </section>
 
       <section className="cfg-section">
-        <div className="cfg-section__label">Screens in use</div>
+        <div className="cfg-section__label">Your Bots</div>
         <div className="cfg-card">
-          {!details ? <div className="cfg-empty cfg-empty--flat">Loading…</div> : details.screens.length === 0 ? (
-            <div className="cfg-empty cfg-empty--flat">No Bot has used the computer yet.</div>
-          ) : details.screens.map((s) => {
-            const bot = byId.get(s.botId);
+          {bots.map((bot) => {
+            const pc = byId.get(bot.id);
+            const status = pc?.status ?? 'absent';
+            const running = status === 'running';
+            const transitioning = status === 'creating' || status === 'starting' || status === 'resuming' || status === 'suspending';
+            const active = busy?.botId === bot.id;
             return (
-              <div key={s.botId} className="cfg-row">
-                {bot ? <BotAvatarFor bot={bot} size={28} /> : <span className="cfg-row__ph" />}
+              <div key={bot.id} className="cfg-row">
+                <BotAvatarFor bot={bot} size={28} />
                 <div className="cfg-row__text">
-                  <div className="cfg-row__title">{bot?.name ?? 'Removed Bot'}</div>
-                  <div className="cfg-row__sub">{screenLabel(s.screenId)} · used {relativeShort(s.lastUsedAt) === 'now' ? 'just now' : `${relativeShort(s.lastUsedAt)}${/^\d/.test(relativeShort(s.lastUsedAt)) ? ' ago' : ''}`}</div>
+                  <div className="cfg-row__title">{bot.name} · {pc ? computerStatusText(pc) : 'Not created yet'}</div>
+                  <div className="cfg-row__sub">
+                    {pc?.error ?? (pc?.orgoId ? 'Dedicated persistent computer' : 'Created automatically when this Bot first uses its desktop')}
+                  </div>
                 </div>
+                {running || status === 'suspending' ? (
+                  <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!running || !!busy} onClick={() => act(bot.id, 'sleep')}>
+                    {active && busy?.kind === 'sleep' || status === 'suspending' ? 'Going to sleep…' : 'Sleep'}
+                  </button>
+                ) : (
+                  <button type="button" className="cfg-btn cfg-btn--primary" disabled={transitioning || !!busy} onClick={() => act(bot.id, 'wake')}>
+                    {active && busy?.kind === 'wake' || transitioning ? 'Waking…' : 'Wake'}
+                  </button>
+                )}
                 <ConfirmButton
                   className="cfg-btn cfg-btn--secondary"
-                  confirmLabel="Reset screen"
-                  disabled={!running}
-                  title={running ? 'Closes everything open on this screen' : 'Wake the computer first'}
-                  onConfirm={async () => { try { await configApi.resetScreen(s.botId); setNote(null); load(); } catch (e) { setNote((e as Error).message); } }}
+                  confirmLabel="Reset desktop"
+                  disabled={!running || !!busy}
+                  title={running ? 'Closes the windows on this Bot’s own desktop' : 'Wake this Bot computer first'}
+                  onConfirm={async () => { try { await configApi.resetScreen(bot.id); setNote(null); load(); } catch (e) { setNote((e as Error).message); } }}
                 >
                   Reset
                 </ConfirmButton>
               </div>
             );
           })}
+          {!bots.length && <div className="cfg-empty cfg-empty--flat">Create a Bot to give it its own computer.</div>}
         </div>
-        <div className="cfg-field__hint">Reset closes every window on that Bot’s screen, so it starts clean next time. Up to 4 Bots can have a screen at once.</div>
+        <div className="cfg-field__hint">
+          The configured cap limits how many dedicated computers this app will create for your account. It does not guarantee that your Orgo plan has that capacity or that computer usage is free. Check provider billing before increasing the cap.
+        </div>
       </section>
     </>
   );

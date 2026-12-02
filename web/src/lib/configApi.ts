@@ -28,7 +28,9 @@ export interface LibraryListing { status: 'ok' | 'asleep' | 'error'; path: strin
 
 export interface ComputerDetails {
   computer: ComputerState;
-  screens: { botId: string; screenId: string; lastUsedAt: number }[];
+  computers: { botId: string; orgoId: string | null; status: ComputerState['status']; error: string | null; updatedAt: number }[];
+  capacity: { maxBotComputers: number; allocatedBotComputers: number; note: string };
+  legacySharedComputer: { status: string; preserved: boolean } | null;
   hibernation: { idleMinutes: number; viewers: number; dryRun: boolean };
 }
 
@@ -58,8 +60,8 @@ export const configApi = {
   downloadFile: (botId: string, path: string) => req<{ url: string }>('POST', `/bots/${botId}/files/download`, { path }),
 
   computerDetails: () => req<ComputerDetails>('GET', '/computer/details'),
-  wake: () => req<{ computer: ComputerState }>('POST', '/computer/ensure'),
-  sleep: () => req<{ computer: ComputerState }>('POST', '/computer/suspend'),
+  wake: (botId: string) => req<{ computer: ComputerState; botComputer: NonNullable<ComputerState['bots']>[number] }>('POST', '/computer/ensure', { botId }),
+  sleep: (botId: string) => req<{ computer: ComputerState; botComputer: NonNullable<ComputerState['bots']>[number] }>('POST', '/computer/suspend', { botId }),
   resetScreen: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/screen/reset`),
 
   policies: () => req<{ policies: { tool: string; mode: string }[] }>('GET', '/policies'),

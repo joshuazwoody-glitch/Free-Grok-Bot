@@ -7,6 +7,7 @@ import { vncAuthResponse } from './lib/des.js';
 import { orgo } from './orgo.js';
 import { screenFor } from './computer.js';
 import { viewerClosed, viewerOpened } from './idle.js';
+import { isAllowedVncOrigin } from './vnc-origin.js';
 
 /**
  * VNC relay: browser <-> our server <-> Orgo websockify.
@@ -119,10 +120,6 @@ function msgLength(b: Buffer): number {
   }
 }
 
-const sameHost = (origin: string, host: string | undefined) => {
-  try { return !!host && new URL(origin).host === host; } catch { return false; }
-};
-
 export function attachVncRelay(server: Server) {
   const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });
 
@@ -130,14 +127,15 @@ export function attachVncRelay(server: Server) {
     const url = new URL(req.url ?? '/', 'http://x');
     const m = url.pathname.match(/^\/api\/bots\/([^/]+)\/screen$/);
     if (!m) return; // not ours
-    // Browsers always send Origin on WebSocket upgrades; refuse other sites riding the session cookie.
-    const origin = req.headers.origin;
-    if (origin && !env.trustedOrigins.includes(origin) && !sameHost(origin, req.headers.host)) {
+    // Browser WebSocket requests must carry an allowed Origin. Missing Origin is not trusted.
+    if (!isAllowedVncOrigin(req.headers.origin, req.headers.host, env.trustedOrigins)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
     }
-    const user = userFromCookieHeader(req.headers.cookie);
+    // A malformed percent-encoded cookie must fail closed, not escape the upgrade handler.
+    let user = null;
+    try { user = userFromCookieHeader(req.headers.cookie); } catch { /* invalid cookie */ }
     const bot = user ? (db.prepare('SELECT * FROM bots WHERE id=? AND user_id=?').get(m[1], user.id) as any) : null;
     if (!user || !bot) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -165,8 +163,8 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
     const fwd = mode === 'watch' ? filter.feed(Buffer.from(data)) : Buffer.from(data);
     if (fwd.length && upstream?.readyState === WebSocket.OPEN) upstream.send(fwd);
   });
-  client.on('close', () => { viewerClosed(userId); fromClient.close(new Error('client closed')); try { upstream?.close(); } catch { /* */ } });
-  viewerOpened(userId); // keeps the computer awake while someone is watching (see idle.ts)
+  client.on('close', () => { viewerClosed(userId, botId); fromClient.close(new Error('client closed')); try { upstream?.close(); } catch { /* */ } });
+  viewerOpened(userId, botId); // keeps this Bot's isolated computer awake while someone is watching
 
   try {
     const { computerId, screenId } = await screenFor(userId, botId);

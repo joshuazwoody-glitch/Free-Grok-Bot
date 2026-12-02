@@ -5,10 +5,12 @@ import { db, now } from './db.js';
 import { env } from './env.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
+import { findOwnedBot } from './lib/ownership.js';
 import { createSession, destroySession, requireUser, userFromCookieHeader, type AuthVars } from './lib/auth.js';
-import { allLive, appendRow, clearConversation, emitBot, getBot, getBotRow, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
-import { enqueue, interrupt, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
-import { computerState, ensureComputer, refreshComputer, suspendComputer } from './computer.js';
+import { allLive, appendRow, clearConversation, emitBot, getBot, getLive, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
+import { enqueue, isBotBusy, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
+import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer, suspendBotComputer, terminateBotBrowser } from './computer.js';
+import { viewerCount } from './idle.js';
 import { orgo } from './orgo.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
 import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
@@ -157,10 +159,7 @@ api.get('/events', (c) => {
 
 // ---------- bots ----------
 
-const ownBot = (userId: string, id: string) => {
-  const b = getBotRow(id);
-  return b && b.user_id === userId ? b : null;
-};
+const ownBot = findOwnedBot;
 
 api.get('/bots', (c) => c.json({ bots: listBots(c.get('user').id), live: allLive(c.get('user').id) }));
 
@@ -185,7 +184,14 @@ api.delete('/bots/:id', async (c) => {
   const userId = c.get('user').id;
   const b = ownBot(userId, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  await stopBotAndWait(b.id);
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
+  try {
+    await stopBotAndWait(b.id, () => terminateBotBrowser(userId, b.id));
+    await deleteBotComputer(userId, b.id);
+  } catch (e: any) {
+    resumeBot(b.id);
+    return c.json({ error: `Could not safely delete this Bot's computer: ${String(e?.message ?? e)}` }, 502);
+  }
   for (const r of listRoutines(b.id)) unscheduleRoutine(r.id);
   db.prepare('DELETE FROM screens WHERE bot_id=?').run(b.id);
   db.prepare('DELETE FROM bots WHERE id=?').run(b.id);
@@ -233,21 +239,32 @@ api.post('/bots/:id/messages', async (c) => {
   return c.json({ row });
 });
 
-api.post('/bots/:id/interrupt', (c) => {
-  const b = ownBot(c.get('user').id, c.req.param('id'));
+api.post('/bots/:id/interrupt', async (c) => {
+  const userId = c.get('user').id;
+  const b = ownBot(userId, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  interrupt(b.id);
-  return c.json({ ok: true });
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
+  try {
+    await stopBotAndWait(b.id, () => terminateBotBrowser(userId, b.id));
+    return c.json({ ok: true });
+  } catch (e: any) {
+    return c.json({ error: `Bot work stopped, but browser cleanup failed: ${String(e?.message ?? e)}` }, 502);
+  } finally {
+    resumeBot(b.id);
+  }
 });
 
 api.post('/bots/:id/fresh', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  await stopBotAndWait(b.id);
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
   try {
+    await stopBotAndWait(b.id, () => terminateBotBrowser(c.get('user').id, b.id));
     clearConversation(b.id);
     emitBot(b.id);
     return c.json({ ok: true });
+  } catch (e: any) {
+    return c.json({ error: `Fresh could not safely finish browser cleanup: ${String(e?.message ?? e)}` }, 502);
   } finally {
     resumeBot(b.id);
   }
@@ -262,6 +279,7 @@ api.post('/approvals/:id', async (c) => {
 api.post('/bots/:id/cards/:seq/answer', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
+  if (isBotStopping(b.id)) return c.json({ error: 'Bot is stopping; retry shortly.' }, 409);
   const row = getRow(b.id, Number(c.req.param('seq')));
   const { answer } = await c.req.json<{ answer: string }>();
   if (!row || row.body.type !== 'card' || row.body.card !== 'question') return c.json({ error: 'not a question' }, 400);
@@ -274,6 +292,7 @@ api.post('/bots/:id/cards/:seq/answer', async (c) => {
 api.post('/bots/:id/cards/:seq/dismiss', (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
+  if (isBotStopping(b.id)) return c.json({ error: 'Bot is stopping; retry shortly.' }, 409);
   const row = getRow(b.id, Number(c.req.param('seq')));
   if (!row || row.body.type !== 'card') return c.json({ error: 'not a card' }, 400);
   const body: any = { ...row.body, status: row.body.card === 'connect' ? 'skipped' : 'dismissed' };
@@ -343,26 +362,40 @@ api.delete('/memories/:id', (c) => {
 
 api.get('/computer', async (c) => c.json({ computer: await refreshComputer(c.get('user').id) }));
 
-api.post('/computer/ensure', (c) => {
+api.post('/computer/ensure', async (c) => {
   const userId = c.get('user').id;
-  ensureComputer(userId).catch((e) => console.warn('[computer] ensure failed', e.message));
-  return c.json({ computer: computerState(userId) });
+  const { botId } = await c.req.json<{ botId: string }>().catch(() => ({ botId: '' }));
+  const bot = ownBot(userId, botId);
+  if (!bot) return c.json({ error: 'botId is required' }, 400);
+  try {
+    await ensureBotComputer(userId, bot.id);
+    return c.json({ computer: await refreshComputer(userId), botComputer: botComputerState(userId, bot.id) });
+  } catch (e: any) {
+    return c.json({ error: String(e?.message ?? e), computer: await refreshComputer(userId), botComputer: botComputerState(userId, bot.id) }, 502);
+  }
 });
 
 api.post('/computer/suspend', async (c) => {
-  await suspendComputer(c.get('user').id);
-  return c.json({ computer: computerState(c.get('user').id) });
+  const userId = c.get('user').id;
+  const { botId } = await c.req.json<{ botId: string }>().catch(() => ({ botId: '' }));
+  const bot = ownBot(userId, botId);
+  if (!bot) return c.json({ error: 'botId is required' }, 400);
+  if (isBotStopping(bot.id)) return c.json({ error: 'This Bot is stopping; try again shortly.' }, 409);
+  if (isBotBusy(bot.id) || getLive(bot.id).isRunning || viewerCount(bot.id) > 0) {
+    return c.json({ error: 'This Bot is working or its desktop is being viewed. Wait until it is idle before sleeping its computer.' }, 409);
+  }
+  await suspendBotComputer(userId, bot.id);
+  return c.json({ computer: await refreshComputer(userId), botComputer: botComputerState(userId, bot.id) });
 });
 
 api.get('/bots/:id/screenshot', async (c) => {
   const user = c.get('user');
   const b = ownBot(user.id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  const comp = db.prepare("SELECT orgo_id FROM computers WHERE user_id=? AND status='running'").get(user.id) as any;
-  const scr = db.prepare('SELECT screen_id FROM screens WHERE bot_id=?').get(b.id) as any;
-  if (!comp?.orgo_id || !scr) return c.body(null, 204);
+  const comp = botComputerState(user.id, b.id);
+  if (!comp?.orgoId || comp.status !== 'running') return c.body(null, 204);
   try {
-    const s = await orgo.screenshot(comp.orgo_id, scr.screen_id);
+    const s = await orgo.screenshot(comp.orgoId, 'default');
     const b64 = s.image.replace(/^data:[^,]+,/, '');
     return c.body(Buffer.from(b64, 'base64'), 200, { 'Content-Type': s.mime_type ?? 'image/jpeg', 'Cache-Control': 'no-store' });
   } catch {

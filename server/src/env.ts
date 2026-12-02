@@ -1,13 +1,19 @@
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 /** Reads TEAMMATES_<name>, falling back to the pre-rename GROKBOT_<name> so existing .env files keep working. */
 export const appEnv = (name: string): string | undefined => process.env[`TEAMMATES_${name}`] ?? process.env[`GROKBOT_${name}`];
 
 /** Default database file. Installs from before the rename keep using data/grokbot.db until it is renamed. */
 function defaultDbPath(): string {
-  const current = new URL('../../data/teammates.db', import.meta.url).pathname;
-  const legacy = new URL('../../data/grokbot.db', import.meta.url).pathname;
+  const current = fileURLToPath(new URL('../../data/teammates.db', import.meta.url));
+  const legacy = fileURLToPath(new URL('../../data/grokbot.db', import.meta.url));
   return !fs.existsSync(current) && fs.existsSync(legacy) ? legacy : current;
+}
+
+function positiveInt(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : fallback;
 }
 
 function req(name: string): string {
@@ -40,6 +46,8 @@ export const env = {
   /** Orgo box size for new users. */
   orgoRamGb: Number(process.env.ORGO_RAM_GB ?? 8),
   orgoCpu: Number(process.env.ORGO_CPU ?? 2),
+  /** Hard cap for Bot-owned Orgo computers per user; avoids silently consuming workspace capacity. */
+  orgoMaxBotComputers: positiveInt(process.env.ORGO_MAX_BOT_COMPUTERS, 4),
   orgoResolution: process.env.ORGO_RESOLUTION ?? '1280x800x24',
   sessionSecret: req('SESSION_SECRET'),
   /**

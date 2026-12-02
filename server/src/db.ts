@@ -147,5 +147,6 @@ addColumn('bots', 'voice', "TEXT NOT NULL DEFAULT 'luna'");
 addColumn('bots', 'voice_speed', 'REAL NOT NULL DEFAULT 1');
 addColumn('bots', 'voice_language', "TEXT NOT NULL DEFAULT 'auto'");
 addColumn('approvals', 'actions_json', 'TEXT');
+addColumn('approvals', 'args_hash', 'TEXT');
 
 export const now = () => Date.now();

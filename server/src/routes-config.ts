@@ -7,11 +7,11 @@ import { hub } from './lib/hub.js';
 import { findOwnedBot } from './lib/ownership.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
 import { listRoutines, listTasks } from './store.js';
-import { BOX_ROOT, chromeProfilePattern, botComputerState, computerState, ensureBotComputer } from './computer.js';
+import { BOX_ROOT, botComputerState, computerState, ensureBotComputer, terminateBotBrowser } from './computer.js';
 import { orgo } from './orgo.js';
-import { runInBotQueue } from './agent/loop.js';
+import { isBotStopping, resumeBot, runInBotQueue, stopBotAndWait } from './agent/loop.js';
 import { consolidateBot, historySize, maybeCompact, memoryConfig } from './agent/memory.js';
-import { idleConfig, viewerCountForUser } from './idle.js';
+import { idleConfig, viewerCount, viewerCountForUser } from './idle.js';
 import { loadHistory } from './store.js';
 import type { LibraryFile, Memory, Skill } from './types.js';
 
@@ -225,13 +225,17 @@ configApi.post('/bots/:id/screen/reset', async (c) => {
   if (!b) return c.json({ error: 'not found' }, 404);
   const comp = botComputerState(user.id, b.id);
   if (!comp?.orgoId || comp.status !== 'running') return c.json({ error: 'Wake this Bot computer first' }, 409);
-  const profile = `${BOX_ROOT}/profiles/${b.id}`;
+  if (viewerCount(b.id) > 0) return c.json({ error: 'Close this Bot desktop viewer before resetting its browser.' }, 409);
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
+  await stopBotAndWait(b.id);
   try {
-    await orgo.bash(comp.orgoId, 'default', `pkill -f ${shq(chromeProfilePattern(b.id))} || true; rm -f ${shq(profile)}/Singleton*; echo ok`, 30);
+    await terminateBotBrowser(user.id, b.id, true);
     console.log(`[computer] reset default display for bot ${b.id}`);
     hub.emit(user.id, { type: 'computer', state: computerState(user.id) });
     return c.json({ ok: true, screenId: 'default' });
   } catch (e: any) {
     return c.json({ error: String(e?.message ?? e).slice(0, 300) }, 502);
+  } finally {
+    resumeBot(b.id);
   }
 });

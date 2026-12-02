@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 process.env.XAI_API_KEY = 'test-xai-key';
 process.env.COMPOSIO_API_KEY = 'test-composio-key';
 process.env.ORGO_API_KEY = 'test-orgo-key';
+process.env.ORGO_WORKSPACE_ID = 'test-workspace';
+process.env.ORGO_API_KEY = 'test-orgo-key';
 process.env.SESSION_SECRET = 'test-session-secret';
 process.env.DB_PATH = ':memory:';
 

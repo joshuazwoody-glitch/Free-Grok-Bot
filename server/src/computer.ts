@@ -15,6 +15,7 @@ const MAX_SCREENS = 4;
 const inflight = new Map<string, Promise<string>>();
 const botInflight = new Map<string, Promise<string>>();
 const botSuspending = new Map<string, Promise<void>>();
+const deletingBotComputers = new Set<string>();
 
 /** Per-bot Chrome profiles and Library files live under this directory on the box. */
 export const BOX_ROOT = '/root/teammates';
@@ -196,6 +197,7 @@ function reserveBotComputerSlot(userId: string, botId: string) {
 
 /** Provision or wake exactly one persistent Orgo computer for this Bot. Never use the legacy shared box. */
 export function ensureBotComputer(userId: string, botId: string): Promise<string> {
+  if (deletingBotComputers.has(botId)) return Promise.reject(new Error('Bot computer is being deleted'));
   const existing = botInflight.get(botId);
   if (existing) return existing;
   const p = (async () => {
@@ -251,6 +253,27 @@ export function ensureBotComputer(userId: string, botId: string): Promise<string
 }
 
 /** Suspend one Bot's computer; callers must first confirm that Bot has no active work or viewers. */
+/** Delete only this Bot's dedicated provider computer. Legacy shared computers are never touched. */
+export async function deleteBotComputer(userId: string, botId: string): Promise<void> {
+  deletingBotComputers.add(botId);
+  try {
+    await botInflight.get(botId)?.catch(() => {});
+    await botSuspending.get(botId)?.catch(() => {});
+    const state = botComputerState(userId, botId);
+    if (state?.orgoId) {
+      try {
+        await orgo.deleteComputer(state.orgoId);
+      } catch (e) {
+        if (!(e instanceof OrgoError && e.status === 404)) throw e;
+      }
+    }
+    db.prepare('DELETE FROM bot_computers WHERE bot_id=? AND user_id=?').run(botId, userId);
+    hub.emit(userId, { type: 'computer', state: computerState(userId) });
+  } finally {
+    deletingBotComputers.delete(botId);
+  }
+}
+
 export function suspendBotComputer(userId: string, botId: string, reason = 'manual'): Promise<void> {
   const existing = botSuspending.get(botId);
   if (existing) return existing;

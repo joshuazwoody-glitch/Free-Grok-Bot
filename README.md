@@ -75,6 +75,43 @@ A major requirement is a rich, built-in ecosystem inspired by the skills, librar
 10. **Product experience:** a cohesive Grok-inspired visual identity, responsive chat and workspace UI, task/activity views, settings, model status, and clear local/cloud mode indicators.
 11. **Install, update, and recovery:** guided setup, dependency checks, secure configuration, one-click updates, version display, backups, and a way to preserve chats/settings when updating.
 
+### P0: genuinely free full-local mode
+
+**The complete core product must be usable locally at no subscription cost and without any cloud API key.** A clearly visible Local Mode switch should make the app operate using the user's own computer and locally installed/open-source components wherever practical.
+
+Full Local Mode must cover:
+- Local model inference through supported local runtimes (for example, Ollama or llama.cpp-compatible backends), with model download/setup guidance and hardware checks.
+- A separate, persistent, isolated local PC/VM for **each Bot**. A shared VM with separate users or desktop sessions is not equivalent to one PC per Bot. Each Bot PC needs its own files, installed tools, browser profile, desktop session, lifecycle, resource limits, and viewer/control channel.
+- Local agent orchestration, Bot-to-Bot task messaging, local files and project memory/database, and local tool execution.
+- Local browser/computer automation and local connectors/MCP servers where the integration can run without a hosted intermediary.
+- Local voice and other supported features when a suitable local model/runtime is available; clearly label any feature that still requires an external service.
+- No required Orgo, hosted Composio execution, paid model API, subscription, or remote account for the core local workflow.
+
+The app must show a capability matrix for Local Mode: **works fully offline**, **works on the local network**, **requires an optional third-party account/key**, or **cloud-only**. Never label a cloud-dependent feature as fully local. Do not silently send prompts, files, credentials, telemetry, or conversation data to a cloud provider. Make any optional cloud connection explicit and user-controlled.
+
+Local Mode must remain usable after disconnecting the internet once required local models and components are installed. Explain that local inference is free of per-request API charges but still uses the user's hardware, electricity, storage, and network where applicable. Prefer permissively licensed, maintained open-source components and document licenses, setup, hardware requirements, and provenance.
+
+Current implementation must not be misrepresented: the existing shared Orgo VM architecture is not the target per-Bot PC design. Keep cloud mode as an optional capability, not a prerequisite.
+
+### Model provider pool, quota-aware fallback, and task routing
+
+Build a provider hub where users can add multiple API providers and multiple keys/accounts per supported provider, test connections, enable/disable entries, set priorities, and see model availability and usage/quota status. Keep secrets encrypted or in an OS credential store; never expose keys to the browser, logs, README, agent prompts, or Git history.
+
+The router must:
+- Maintain a provider/model registry with capability metadata (coding, reasoning, fast chat, long context, vision, audio, embeddings, structured output/tool calling), context limits, supported modalities, latency/health, pricing, and whether the currently available tier is genuinely free.
+- Let users define task profiles and priorities (for example coding, research, planning/reasoning, fast everyday chat, vision, voice, and embeddings). Choose a model that supports the task rather than blindly choosing the next key.
+- Support ordered fallback chains and automatic failover for rate limits, quota exhaustion, temporary outages, timeouts, and provider errors. Respect Retry-After and provider reset windows; use bounded retries, cooldowns, circuit breakers, and backoff to avoid hammering unavailable services.
+- Preserve conversation and tool-call context when switching providers; normalize provider-specific request/response formats and handle incompatible tools, context sizes, and modalities safely.
+- Track usage and quota independently by provider, account, project, model, and key according to the provider's actual quota rules. Do not assume multiple keys multiply quotas: some providers enforce limits at project/account level.
+- Offer a **free-only** policy that never falls back to a paid endpoint. Paid providers/models must remain disabled unless the user explicitly opts in; never trigger billing or add a payment method automatically.
+- Clearly distinguish recurring free tiers, free models with shared caps, temporary trial credits, and paid-only APIs. Do not advertise a provider as free or unlimited without current evidence. Refresh provider metadata and show when limits were last verified.
+- Allow local models to be the final fallback, so a task can continue locally when all configured cloud providers are unavailable. If no compatible model exists, explain why and ask before changing task requirements.
+- Support user-defined model priorities per task and Bot, plus a manual override. Record which provider/model handled each request and why.
+
+Research and maintain a catalog of up to **25 worthwhile provider/API integrations**; this is a research target, not a requirement to connect 25 services or a claim that 25 have free tiers. Evaluate each on model quality/capabilities, free-tier reality, quota rules, privacy/data retention, terms, reliability, OpenAI-compatible support, region availability, maintenance, and integration effort. Start with a smaller verified set and add providers through a common adapter interface. Never rotate keys/accounts to evade provider limits or terms; fallback must respect each provider's policies.
+
+**Acceptance criteria:** Local Mode can complete core chat, agent teamwork, per-Bot PC use, and supported local tools with internet disconnected after setup; no cloud credentials are required. With cloud providers configured, a simulated quota/rate-limit failure selects the next compatible allowed model, preserves context, records the reason, and never selects a paid model under free-only policy. Tests cover cooldown/reset, retries, incompatible capabilities, provider outages, secret redaction, and per-task routing.
+
 ### Local and cloud principles
 
 - Local mode should make the best practical use of the user's own computer and locally available models/services.
@@ -121,7 +158,7 @@ The owner has approved the product direction and the specific implementation ass
 - **Keep context.** Bots retain durable memories, recall earlier facts, and compact long conversations.
 - **Talk it through.** Realtime voice calls hand tasks to the same Bot runtime. Voice selection, speed, previews, and push-to-talk dictation are included.
 
-Each user's Bots share one Orgo VM, with up to four separate Bot desktops active at once. Idle computers can sleep and wake when needed.
+**Current limitation:** the existing implementation gives Bots desktops within one shared Orgo VM; that is not an independent PC per Bot. **Target:** each Bot gets its own isolated, persistent PC/VM with its own lifecycle and viewer. Cloud computers remain optional; Full Local Mode must provide local per-Bot PCs without requiring Orgo.
 
 ## Quick start
 

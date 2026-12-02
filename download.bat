@@ -68,7 +68,8 @@ if errorlevel 1 (
 )
 echo.
 echo Installing exact dependencies from package-lock.json...
-call npm ci --no-audit --no-fund
+rem better-sqlite3 ships the Windows N-API binary; skip npm's implicit node-gyp rebuild.
+call npm ci --ignore-scripts --no-audit --no-fund
 if errorlevel 1 (
   echo ERROR: Dependency installation failed. Check your internet connection and rerun download.bat.
   pause

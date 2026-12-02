@@ -159,6 +159,12 @@ The owner has approved the product direction and the specific implementation ass
 
 Each user's Bots share one Orgo VM, with up to four separate Bot desktops active at once. Idle computers can sleep and wake when needed.
 
+## Windows portable ZIP
+
+The planned first Windows package is a portable ZIP: extract it once, double-click `download.bat` for first-time dependency installation and build, then double-click `start.bat` each time you want to run the app. You can create a desktop shortcut to `start.bat`. The scripts keep `.env` and local app data in the extracted folder and never bundle provider credentials.
+
+The scripts and setup guide are being added in the current development branch; a ready-to-download release ZIP has **not** been published yet. See [Windows portable setup](docs/WINDOWS-PORTABLE-SETUP.md) for the intended flow and requirements.
+
 ## Quick start
 
 ### 1. Get the project

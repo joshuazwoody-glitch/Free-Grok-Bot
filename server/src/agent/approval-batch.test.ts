@@ -64,10 +64,12 @@ test('approval disclosure includes complete nested arguments and long command st
 test('approval disclosure redacts secret-like argument values but identifies the fields', () => {
   const detail = formatApprovalDetail({
     recipient: 'owner@example.test',
+    max_tokens: 1200,
     api_key: 'do-not-display-this',
     nested: { accessToken: 'also-secret' },
   }, [{ slug: 'SEND_MESSAGE', decision: 'ask' }]);
   assert.ok(detail.includes('owner@example.test'));
+  assert.ok(detail.includes('"max_tokens": 1200'));
   assert.ok(detail.includes('"api_key": "[REDACTED]"'));
   assert.ok(detail.includes('"accessToken": "[REDACTED]"'));
   assert.equal(detail.includes('do-not-display-this'), false);

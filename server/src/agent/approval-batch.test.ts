@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, MAX_APPROVAL_BATCH_ACTIONS, MAX_APPROVAL_DETAIL_CHARS, sameApprovalActions } from './approval-batch.js';
+import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, MAX_APPROVAL_BATCH_ACTIONS, MAX_APPROVAL_DETAIL_CHARS, sameApprovalActions } from './approval-batch.js';
 
 test('extracts every batch action identity in original order', () => {
   const result = approvalBatchSlugs('COMPOSIO_MULTI_EXECUTE_TOOL', {
@@ -84,4 +84,9 @@ test('approval disclosure fails closed rather than truncating large arguments', 
 test('approval argument hash changes when any argument changes', () => {
   assert.equal(approvalArgsHash('{"to":"a@example.test"}'), approvalArgsHash('{"to":"a@example.test"}'));
   assert.notEqual(approvalArgsHash('{"to":"a@example.test"}'), approvalArgsHash('{"to":"b@example.test"}'));
+});
+
+test('only the three explicit approval decisions are accepted', () => {
+  for (const value of ['allow', 'always', 'deny']) assert.equal(isApprovalDecision(value), true);
+  for (const value of ['yes', 'true', 'approve', 'blocked', null, undefined, 1]) assert.equal(isApprovalDecision(value), false);
 });

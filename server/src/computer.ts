@@ -218,6 +218,7 @@ export async function deleteBotComputer(userId: string, botId: string): Promise<
 
 /** Suspend one Bot's computer; callers must first confirm that Bot has no active work or viewers. */
 export function suspendBotComputer(userId: string, botId: string, reason = 'manual'): Promise<void> {
+  if (deletingBotComputers.has(botId)) return Promise.resolve();
   const existing = botSuspending.get(botId);
   if (existing) return existing;
   const p = (async () => {

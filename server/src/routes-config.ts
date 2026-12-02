@@ -4,6 +4,7 @@ import { env } from './env.js';
 import './db-config.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
+import { findOwnedBot } from './lib/ownership.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
 import { getBotRow, listRoutines, listTasks } from './store.js';
 import { BOX_ROOT, chromeProfilePattern, botComputerState, computerState, ensureBotComputer } from './computer.js';
@@ -22,10 +23,7 @@ export const configApi = new Hono<AuthVars>();
 
 for (const p of ['/bots/*', '/skills/*', '/computer/*']) configApi.use(p, requireUser);
 
-const ownBot = (userId: string, id: string) => {
-  const b = getBotRow(id);
-  return b && b.user_id === userId ? b : null;
-};
+const ownBot = findOwnedBot;
 
 const toMemory = (m: any): Memory => ({ id: m.id, botId: m.bot_id, text: m.text, createdAt: m.created_at, source: m.source === 'learned' ? 'learned' : 'chat' });
 const toSkill = (s: any): Skill => ({ id: s.id, botId: s.bot_id, name: s.name, description: s.description ?? '', body: s.body, createdAt: s.created_at, updatedAt: s.updated_at ?? s.created_at });

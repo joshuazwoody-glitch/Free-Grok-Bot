@@ -5,7 +5,7 @@
 export function readCookieValue(header: string | undefined, name: string): string | undefined {
   if (!header || !name) return undefined;
   const prefix = `${name}=`;
-  const part = header.split(/;\\s*/).find((entry) => entry.startsWith(prefix));
+  const part = header.split(/;\s*/).find((entry) => entry.startsWith(prefix));
   if (!part) return undefined;
   try { return decodeURIComponent(part.slice(prefix.length)); } catch { return undefined; }
 }
@@ -14,7 +14,7 @@ export function readCookieValue(header: string | undefined, name: string): strin
 export function readSessionCookie(header: string | undefined, currentName: string, legacyName: string): string | undefined {
   if (!header) return undefined;
   const currentPrefix = `${currentName}=`;
-  const currentPresent = header.split(/;\\s*/).some((entry) => entry.startsWith(currentPrefix));
+  const currentPresent = header.split(/;\s*/).some((entry) => entry.startsWith(currentPrefix));
   if (currentPresent) return readCookieValue(header, currentName);
   return readCookieValue(header, legacyName);
 }

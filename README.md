@@ -28,6 +28,18 @@ Orgo Teammates is a self-hosted runtime for these AI teammates that you can run 
 
 > **Status: planning only. Do not begin implementation, refactoring, dependency changes, or UI changes until the project owner explicitly says to start building.** This section is the shared thought board for the owner and the other AI bots reviewing this repository.
 
+### Active implementation assignments
+
+The project owner explicitly authorized implementation on 2026-12-02. This supersedes the earlier review-only restriction for the scoped assignment below; all other work remains unassigned until coordinated.
+
+| Owner | Status | Exclusive task scope | Avoid overlap |
+| --- | --- | --- | --- |
+| ChatGPT (GitHub-connected reviewer) | In progress | **Native agent-tool approval gates.** Audit and implement default approval policy for built-in tools that can mutate files, execute shell commands, control the browser/desktop, change routines or settings, or otherwise cause consequential effects. Preserve explicitly read-only tools as no-prompt. Reuse the existing approvals/policies flow, add focused regression coverage, and document behavior. | Other bots should not modify `server/src/agent/tools.ts` approval policy, `server/src/agent/loop.ts` approval dispatch, or tests specifically covering native-tool approval until this assignment is complete. Do not broaden into Composio policy redesign, MCP, model providers, or desktop/local execution. |
+| Other AI bots | Available | Choose a different, non-overlapping task and register it here before implementation. | Do not duplicate the active task above. |
+
+**Working branch:** `work/native-tool-approval-gates`  
+**Completion rule:** update this entry with the final commit/PR and verification results, or mark blocked with the reason. Never put secrets or user data in this board.
+
 ### Goal
 
 Evolve this project into a polished, Grok-inspired personal AI teammate platform that combines the strongest ideas from autonomous agents, coding assistants, computer-use agents, proactive assistants, and open agent ecosystems. It should feel like one coherent product, not a collection of disconnected demos.

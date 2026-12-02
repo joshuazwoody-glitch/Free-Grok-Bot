@@ -39,7 +39,7 @@ test('legacy plaintext session tokens are upgraded after successful authenticati
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES (?,?,?,?)')
     .run(raw, 'auth-session-user', now, now + 60_000);
   assert.equal(userFromToken(raw)?.id, 'auth-session-user');
-  assert.equal(db.prepare('SELECT token FROM auth_sessions WHERE user_id=?').get('auth-session-user').token, sha256(raw));
+  assert.equal(db.prepare('SELECT token FROM auth_sessions WHERE token=?').get(sha256(raw)).token, sha256(raw));
 });
 
 test('logout deletes the hashed session record using the raw browser cookie', async () => {

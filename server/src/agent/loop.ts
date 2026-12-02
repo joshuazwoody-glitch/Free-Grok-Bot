@@ -49,8 +49,11 @@ export function interrupt(botId: string) {
 }
 
 /** Stop accepting work, cancel queued turns, abort the active turn, and drain the queue. */
-export async function stopBotAndWait(botId: string): Promise<void> {
-  await botQueue.stopAndDrain(botId, () => aborts.get(botId)?.abort());
+export async function stopBotAndWait(botId: string, beforeDrain?: () => Promise<void>): Promise<void> {
+  await botQueue.stopAndDrain(botId, async () => {
+    aborts.get(botId)?.abort();
+    await beforeDrain?.();
+  });
   const bot = getBotRow(botId);
   if (!bot) return;
   const pending = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as any;

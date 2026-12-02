@@ -23,7 +23,7 @@ if (Test-Path $pidFile) {
     if ($existing -and $existing.StartTime.ToUniversalTime().Ticks -eq [long]$saved.startTimeTicks) {
       $null = Get-AppProcess ([int]$saved.pid)
       Write-Host "Free Grok Bot is already running (PID $($saved.pid))."
-      if (-not $NoBrowser) { if (-not $NoBrowser) { Start-Process 'http://localhost:8787' } }
+      if (-not $NoBrowser) { Start-Process 'http://localhost:8787' }
       exit 0
     }
   } catch {
@@ -43,4 +43,4 @@ $metadata = [ordered]@{ pid = $proc.Id; startTimeTicks = $running.StartTime.ToUn
 $metadata | ConvertTo-Json | Set-Content -Path $pidFile -Encoding UTF8
 Write-Host "Free Grok Bot started (PID $($proc.Id))."
 Write-Host "Open http://localhost:8787 in your browser."
-Start-Process 'http://localhost:8787'
+if (-not $NoBrowser) { Start-Process 'http://localhost:8787' }

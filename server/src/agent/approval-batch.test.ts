@@ -90,3 +90,19 @@ test('only the three explicit approval decisions are accepted', () => {
   for (const value of ['allow', 'always', 'deny']) assert.equal(isApprovalDecision(value), true);
   for (const value of ['yes', 'true', 'approve', 'blocked', null, undefined, 1]) assert.equal(isApprovalDecision(value), false);
 });
+
+test('rejects object-valued, empty, oversized, and malformed action identities', () => {
+  for (const item of [
+    { tool_slug: { slug: 'GITHUB_CREATE_ISSUE' } },
+    { tool_slug: '' },
+    { tool_slug: 'GITHUB CREATE ISSUE' },
+    { tool_slug: 'X'.repeat(201) },
+  ]) {
+    const result = approvalBatchSlugs('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [item] });
+    assert.equal(result.valid, false);
+  }
+  assert.deepEqual(
+    approvalBatchSlugs('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: '', slug: 'GITHUB_CREATE_ISSUE' }] }),
+    { valid: true, slugs: ['GITHUB_CREATE_ISSUE'] },
+  );
+});

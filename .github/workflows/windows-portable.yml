@@ -1,0 +1,61 @@
+name: Windows portable ZIP
+
+on:
+  pull_request:
+    paths:
+      - 'download.bat'
+      - 'start.bat'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'server/**'
+      - 'web/**'
+      - '.env.example'
+      - '.github/workflows/windows-portable.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build production app
+        run: npm run build
+      - name: Validate launcher files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in @('download.bat', 'start.bat', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
+            if (-not (Test-Path $file)) { throw "Required portable package file missing: $file" }
+          }
+          $download = Get-Content download.bat -Raw
+          $start = Get-Content start.bat -Raw
+          if ($download -notmatch 'npm ci') { throw 'download.bat must use npm ci' }
+          if ($download -notmatch 'SESSION_SECRET') { throw 'download.bat must create a local session secret' }
+          if ($start -notmatch 'npm start') { throw 'start.bat must launch the production server' }
+          if ($download -match 'XAI_API_KEY\s*=\s*[^\s#]') { throw 'Do not embed API credentials in download.bat' }
+      - name: Create portable source ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git archive --format=zip --output=Free-Grok-Bot-Windows.zip HEAD
+          if (-not (Test-Path Free-Grok-Bot-Windows.zip)) { throw 'ZIP archive was not created' }
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Free-Grok-Bot-Windows
+          path: Free-Grok-Bot-Windows.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -177,6 +177,23 @@ function setBotStatus(userId: string, botId: string, status: ComputerState['stat
   hub.emit(userId, { type: 'computer', state: computerState(userId) });
 }
 
+/** Atomically reserve capacity before creating a provider resource; no silent plan upgrades or shared fallback. */
+function reserveBotComputerSlot(userId: string, botId: string) {
+  const reserve = db.transaction(() => {
+    const row = db.prepare(
+      "SELECT COUNT(*) AS count FROM bot_computers WHERE user_id=? AND bot_id<>? AND (orgo_id IS NOT NULL OR status='creating')",
+    ).get(userId, botId) as { count: number };
+    const requested = row.count + 1;
+    if (requested > env.orgoMaxBotComputers) {
+      throw new Error(`Bot computer limit reached (${row.count}/${env.orgoMaxBotComputers}). No computer was created and no plan was upgraded. Increase ORGO_MAX_BOT_COMPUTERS only after checking your Orgo workspace capacity and costs.`);
+    }
+    db.prepare("UPDATE bot_computers SET status='creating', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?")
+      .run(now(), botId, userId);
+  });
+  reserve.immediate();
+  hub.emit(userId, { type: 'computer', state: computerState(userId) });
+}
+
 /** Provision or wake exactly one persistent Orgo computer for this Bot. Never use the legacy shared box. */
 export function ensureBotComputer(userId: string, botId: string): Promise<string> {
   const existing = botInflight.get(botId);
@@ -187,7 +204,7 @@ export function ensureBotComputer(userId: string, botId: string): Promise<string
     try {
       if (!row.orgo_id) {
         await ensureWorkspace();
-        setBotStatus(userId, botId, 'creating');
+        reserveBotComputerSlot(userId, botId);
         const safeName = String(bot.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'bot';
         const c = await orgo.createComputer(`teammates-${safeName}-${botId.slice(-8)}`, `teammates-bot-${botId}`);
         setBotStatus(userId, botId, mapStatus(c.status), { orgoId: c.id });

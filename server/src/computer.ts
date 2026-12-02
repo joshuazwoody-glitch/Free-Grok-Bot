@@ -191,8 +191,8 @@ export function ensureBotComputer(userId: string, botId: string): Promise<string
         const safeName = String(bot.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'bot';
         const c = await orgo.createComputer(`teammates-${safeName}-${botId.slice(-8)}`, `teammates-bot-${botId}`);
         setBotStatus(userId, botId, mapStatus(c.status), { orgoId: c.id });
-        await prepareBox(c.id);
         if (c.status !== 'running') await waitRunning(c.id);
+        await prepareBox(c.id);
         setBotStatus(userId, botId, 'running', { orgoId: c.id });
         return c.id;
       }

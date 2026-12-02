@@ -7,8 +7,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-windo
 if errorlevel 1 (
   echo.
   echo Could not stop Free Grok Bot automatically. See the message above.
-  pause
+  if not "%TEAMMATES_NO_PAUSE%"=="1" pause
   exit /b 1
 )
 echo.
-pause
+if not "%TEAMMATES_NO_PAUSE%"=="1" pause

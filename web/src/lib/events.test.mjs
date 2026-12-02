@@ -45,6 +45,7 @@ function harness() {
     getStore: () => state,
     schedule,
     cancel,
+    closedState: FakeEventSource.CLOSED,
   });
   return { sources, timers, calls, stop };
 }

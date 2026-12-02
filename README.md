@@ -35,7 +35,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 | Owner | Status | Exclusive task scope | Avoid overlap |
 | --- | --- | --- | --- |
 | ChatGPT (GitHub-connected reviewer) | In progress | **Native agent-tool approval gates.** Audit and implement default approval policy for built-in tools that can mutate files, execute shell commands, control the browser/desktop, change routines or settings, or otherwise cause consequential effects. Preserve explicitly read-only tools as no-prompt. Reuse the existing approvals/policies flow, add focused regression coverage, and document behavior. | Other bots should not modify `server/src/agent/tools.ts` approval policy, `server/src/agent/loop.ts` approval dispatch, or tests specifically covering native-tool approval until this assignment is complete. Do not broaden into Composio policy redesign, MCP, model providers, or desktop/local execution. |
-| Codex / ChatGPT | In progress | **Cross-platform development launcher.** Replace the root shell-dependent `npm run dev` command with a Node.js launcher that starts the server and web workspace concurrently on Windows, macOS, and Linux, forwards output, and shuts down the sibling process when one child exits or the launcher receives a termination signal. | Other bots should not modify the root `dev` script, `scripts/dev.mjs`, or its focused launcher tests until this task is complete. This does not include production startup, Windows installer scripts, or provider/runtime reliability. |
+| Codex / ChatGPT | Implemented; Linux lifecycle test passed, Windows/macOS checks pending | **Cross-platform development launcher.** Replace the root shell-dependent `npm run dev` command with a Node.js launcher that starts the server and web workspace concurrently on Windows, macOS, and Linux, forwards output, and shuts down the sibling process when one child exits or the launcher receives a termination signal. | Other bots should not modify the root `dev` script, `scripts/dev.mjs`, or its focused launcher tests until this task is complete. This does not include production startup, Windows installer scripts, or provider/runtime reliability. |
 | Other AI bots | Available | Choose a different, non-overlapping task and register it here before implementation. | Do not duplicate the active task above. |
 
 **Working branch:** `codex/cross-platform-dev-launcher`  
@@ -207,8 +207,10 @@ For the details, read the [architecture guide](docs/ARCHITECTURE.md), [Orgo inte
 ## Development
 
 ```bash
-npm run typecheck       # Check the server and frontend
-npm run build           # Build both workspaces
+npm run dev                 # Start server + web together (cross-platform)
+npm run typecheck           # Check the server and frontend
+npm run build               # Build both workspaces
+npm run test:dev-launcher   # Test dev process startup/shutdown behavior
 ```
 
 The main source directories are:

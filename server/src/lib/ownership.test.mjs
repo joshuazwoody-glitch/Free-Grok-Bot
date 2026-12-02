@@ -32,3 +32,32 @@ test('missing user or Bot identifiers fail closed', () => {
   assert.equal(findOwnedBot('tenant-a-missing', undefined), null);
   assert.equal(findOwnedBot('tenant-a-missing', 'does-not-exist'), null);
 });
+
+test('authenticated Bot API lookup rejects missing sessions and cross-tenant Bot IDs', async () => {
+  const { Hono } = await import('hono');
+  const { requireUser } = await import('./auth.js');
+  const now = Date.now();
+  const userA = 'tenant-a-http';
+  const userB = 'tenant-b-http';
+  for (const id of [userA, userB]) {
+    db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(id, id + '@example.test', id, now);
+    db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run('bot-' + id, id, id, now, now);
+  }
+  db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES (?,?,?,?)').run('session-a', userA, now, now + 60_000);
+
+  const app = new Hono();
+  app.use('/private/*', requireUser);
+  app.get('/private/bots/:id', (c) => {
+    const bot = findOwnedBot(c.get('user').id, c.req.param('id'));
+    return bot ? c.json({ id: bot.id }) : c.json({ error: 'not found' }, 404);
+  });
+
+  const noSession = await app.request('/private/bots/bot-' + userA);
+  assert.equal(noSession.status, 401);
+  const malformed = await app.request('/private/bots/bot-' + userA, { headers: { cookie: 'teammates_session=%E0%A4%A' } });
+  assert.equal(malformed.status, 401);
+  const own = await app.request('/private/bots/bot-' + userA, { headers: { cookie: 'teammates_session=session-a' } });
+  assert.equal(own.status, 200);
+  const foreign = await app.request('/private/bots/bot-' + userB, { headers: { cookie: 'teammates_session=session-a' } });
+  assert.equal(foreign.status, 404);
+});

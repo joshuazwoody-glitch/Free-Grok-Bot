@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readCookieValue } from './session-cookie.js';
+import { readCookieValue, readSessionCookie } from './session-cookie.js';
 
 test('reads a cookie among unrelated cookies and whitespace', () => {
   assert.equal(readCookieValue('theme=dark; teammates_session=abc123; other=yes', 'teammates_session'), 'abc123');
@@ -25,4 +25,19 @@ test('does not throw for malformed percent-encoding', () => {
 
 test('uses the first matching cookie value', () => {
   assert.equal(readCookieValue('teammates_session=first; teammates_session=second', 'teammates_session'), 'first');
+});
+
+test('prefers the current session cookie when both names are present', () => {
+  assert.equal(
+    readSessionCookie('grokbot_session=legacy; teammates_session=current', 'teammates_session', 'grokbot_session'),
+    'current',
+  );
+});
+
+test('falls back to the legacy session cookie when the current value is absent or malformed', () => {
+  assert.equal(readSessionCookie('grokbot_session=legacy', 'teammates_session', 'grokbot_session'), 'legacy');
+  assert.equal(
+    readSessionCookie('teammates_session=%E0%A4%A; grokbot_session=legacy', 'teammates_session', 'grokbot_session'),
+    'legacy',
+  );
 });

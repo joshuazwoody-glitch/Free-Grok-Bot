@@ -3,7 +3,7 @@ import { setCookie, deleteCookie } from 'hono/cookie';
 import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { token } from './ids.js';
-import { readCookieValue } from './session-cookie.js';
+import { readCookieValue, readSessionCookie } from './session-cookie.js';
 import type { User } from '../types.js';
 
 const COOKIE = 'teammates_session';
@@ -36,12 +36,7 @@ export function userFromToken(t: string | undefined): User | null {
 }
 
 export function userFromCookieHeader(cookieHeader: string | undefined): User | null {
-  // Prefer the current cookie, but safely ignore malformed values and try the legacy name.
-  for (const name of [COOKIE, LEGACY_COOKIE]) {
-    const value = readCookieValue(cookieHeader, name);
-    if (value !== undefined) return userFromToken(value);
-  }
-  return null;
+  return userFromToken(readSessionCookie(cookieHeader, COOKIE, LEGACY_COOKIE));
 }
 
 export const requireUser: MiddlewareHandler<AuthVars> = async (c, next) => {

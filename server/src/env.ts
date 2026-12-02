@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 /** Reads TEAMMATES_<name>, falling back to the pre-rename GROKBOT_<name> so existing .env files keep working. */
@@ -16,10 +18,19 @@ function positiveInt(value: string | undefined, fallback: number): number {
   return Number.isSafeInteger(n) && n > 0 ? n : fallback;
 }
 
-function req(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new Error(`Missing env ${name}`);
-  return v;
+/** A persistent local-only session secret lets first launch work without hand-editing .env. */
+function localSessionSecret(): string {
+  const runtimeDir = path.resolve(process.cwd(), '.runtime');
+  const secretPath = path.join(runtimeDir, 'session-secret');
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  try {
+    const existing = fs.readFileSync(secretPath, 'utf8').trim();
+    if (existing.length >= 64) return existing;
+  } catch { /* create it below */ }
+  const secret = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(secretPath, secret, { encoding: 'utf8', mode: 0o600, flag: 'w' });
+  try { fs.chmodSync(secretPath, 0o600); } catch { /* Windows ACLs are inherited from the private app folder. */ }
+  return secret;
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -34,14 +45,15 @@ const serverUrl = process.env.SERVER_URL ?? `http://localhost:${process.env.PORT
 export const env = {
   port: Number(process.env.PORT ?? 8787),
   host,
-  appUrl: process.env.APP_URL ?? 'http://localhost:5173',
+  appUrl: process.env.APP_URL ?? 'http://localhost:8787',
   /** Public URL of this server, used for OAuth callbacks. */
   serverUrl,
-  xaiKey: req('XAI_API_KEY'),
+  /** Provider credentials are optional at boot; configure them from the in-app setup screen. */
+  xaiKey: process.env.XAI_API_KEY ?? '',
   xaiModel: process.env.XAI_MODEL ?? 'grok-4.7',
-  composioKey: req('COMPOSIO_API_KEY'),
-  orgoKey: req('ORGO_API_KEY'),
-  /** Orgo workspace that holds every user's box. */
+  composioKey: process.env.COMPOSIO_API_KEY ?? '',
+  orgoKey: process.env.ORGO_API_KEY ?? '',
+  /** Orgo workspace holding each Bot's isolated computer. */
   orgoWorkspaceId: process.env.ORGO_WORKSPACE_ID ?? '',
   /** Orgo box size for new users. */
   orgoRamGb: Number(process.env.ORGO_RAM_GB ?? 8),
@@ -49,7 +61,7 @@ export const env = {
   /** Hard cap for Bot-owned Orgo computers per user; avoids silently consuming workspace capacity. */
   orgoMaxBotComputers: positiveInt(process.env.ORGO_MAX_BOT_COMPUTERS, 4),
   orgoResolution: process.env.ORGO_RESOLUTION ?? '1280x800x24',
-  sessionSecret: req('SESSION_SECRET'),
+  sessionSecret: process.env.SESSION_SECRET || localSessionSecret(),
   /**
    * Passwordless email sign-in for local testing. It lets anyone sign in as any email, so it only
    * turns on when the server listens on loopback and SERVER_URL is a localhost URL.
@@ -57,7 +69,7 @@ export const env = {
   devLogin: process.env.DEV_LOGIN === '1' && LOOPBACK_HOSTS.has(host) && isLoopbackUrl(serverUrl),
   devLoginRequested: process.env.DEV_LOGIN === '1',
   /** Origins allowed to send state-changing requests and open the screen relay (the web app and this server). */
-  trustedOrigins: [...new Set([process.env.APP_URL ?? 'http://localhost:5173', serverUrl].map((u) => { try { return new URL(u).origin; } catch { return ''; } }).filter(Boolean))],
+  trustedOrigins: [...new Set([process.env.APP_URL ?? 'http://localhost:8787', serverUrl].map((u) => { try { return new URL(u).origin; } catch { return ''; } }).filter(Boolean))],
   /**
    * Who may create an account: comma-separated emails and/or @domains. Unset means anyone, but only
    * while SERVER_URL is a localhost URL; a public server with no list accepts no new sign-ups, because

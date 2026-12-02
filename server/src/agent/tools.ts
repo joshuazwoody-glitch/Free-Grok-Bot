@@ -404,9 +404,19 @@ export const TOOLS: ToolDef[] = [
     activity: 'working',
     label: 'Wrapping up a helper',
     impl: async (a, ctx) => {
-      const { interrupt } = await import('./loop.js');
-      interrupt(String(a.subagent_id));
-      return { output: deleteSubagent(ctx.botId, String(a.subagent_id)) ? 'Stopped and removed.' : 'No such subagent.' };
+      const subId = String(a.subagent_id);
+      const { stopBotAndWait, resumeBot } = await import('./loop.js');
+      const { deleteBotComputer } = await import('../computer.js');
+      const exists = db.prepare('SELECT 1 FROM bots WHERE id=? AND parent_bot_id=?').get(subId, ctx.botId);
+      if (!exists) return { output: 'No such subagent.' };
+      await stopBotAndWait(subId);
+      try {
+        await deleteBotComputer(ctx.userId, subId);
+        return { output: deleteSubagent(ctx.botId, subId) ? 'Stopped and removed.' : 'No such subagent.' };
+      } catch (e: any) {
+        resumeBot(subId);
+        return { output: `Could not safely remove subagent computer: ${e?.message ?? e}` };
+      }
     },
   },
   {

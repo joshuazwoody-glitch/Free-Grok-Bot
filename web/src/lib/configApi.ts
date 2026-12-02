@@ -36,7 +36,11 @@ export interface ComputerDetails {
 
 export type BotPatch = Partial<Pick<Bot, 'name' | 'label' | 'description' | 'instructions' | 'avatarShape' | 'avatarColor' | 'effort' | 'mode'>>;
 
+export interface ProviderStatus { xaiConfigured: boolean; composioConfigured: boolean; orgoConfigured: boolean }
+
 export const configApi = {
+  providerStatus: () => req<ProviderStatus>('GET', '/providers/status'),
+  configureProviders: (keys: { xaiKey?: string; composioKey?: string; orgoKey?: string; orgoWorkspaceId?: string }) => req<{ ok: true; status: ProviderStatus }>('POST', '/providers/configure', keys),
   settings: (botId: string) => req<BotSettingsBundle>('GET', `/bots/${botId}/settings`),
   updateBot: (botId: string, p: BotPatch) => req<{ bot: Bot }>('PATCH', `/bots/${botId}`, p),
   deleteBot: (botId: string) => req<{ ok: true }>('DELETE', `/bots/${botId}`),

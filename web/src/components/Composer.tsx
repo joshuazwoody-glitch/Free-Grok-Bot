@@ -65,8 +65,8 @@ export function Composer({ bot, running }: { bot: Bot; running: boolean }) {
     const end = el && document.activeElement === el ? el.selectionEnd : current.length;
     const before = current.slice(0, start);
     const after = current.slice(end);
-    const pre = before && !/\\s$/.test(before) ? ' ' : '';
-    const post = after && !/^\\s/.test(after) ? ' ' : '';
+    const pre = before && !/\s$/.test(before) ? ' ' : '';
+    const post = after && !/^\s/.test(after) ? ' ' : '';
     const next = before + pre + t + post + after;
     setText(next);
     drafts.set(bot.id, next);

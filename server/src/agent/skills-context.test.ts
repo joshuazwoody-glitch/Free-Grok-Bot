@@ -32,7 +32,7 @@ test('escapes HTML delimiters and JavaScript line separators in skill data', () 
   const name = 'A&B <admin>';
   const body = 'first\u2028second\u2029third';
   const formatted = formatSkillContext([{ name, body }]);
-  const json = formatted.slice(formatted.indexOf('[\\n'));
+  const json = formatted.slice(formatted.indexOf('[\n'));
   assert.deepEqual(JSON.parse(json), [{ name, content: body }]);
   assert.match(json, /\\\\u003c/);
   assert.match(json, /\\\\u003e/);

@@ -35,7 +35,7 @@ if errorlevel 1 (
   if not "%TEAMMATES_NO_PAUSE%"=="1" pause
   exit /b 1
 )
-node -e "const s=require('node:fs').readFileSync('.env','utf8');const keys=['XAI_API_KEY','COMPOSIO_API_KEY','ORGO_API_KEY','ORGO_WORKSPACE_ID','SESSION_SECRET'];const missing=keys.filter(k=>!s.split('\\n').some(l=>l.startsWith(k+'=')&&l.slice(k.length+1).split('#')[0].trim()));if(missing.length){console.error('Missing required .env settings: '+missing.join(', '));process.exit(1)}"
+node -e "const s=require('node:fs').readFileSync('.env','utf8');const keys=['XAI_API_KEY','COMPOSIO_API_KEY','ORGO_API_KEY','ORGO_WORKSPACE_ID','SESSION_SECRET'];const missing=keys.filter(k=>!s.split('\n').some(l=>l.startsWith(k+'=')&&l.slice(k.length+1).split('#')[0].trim()));if(missing.length){console.error('Missing required .env settings: '+missing.join(', '));process.exit(1)}"
 if errorlevel 1 (
   echo.
   echo Fill in the required credentials in .env, save it, then run start.bat again.

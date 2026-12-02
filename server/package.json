@@ -8,7 +8,7 @@
     "start": "node --env-file=../.env dist/index.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:p0": "node --import tsx --test src/agent/bot-queue.test.ts src/computer-capacity.test.ts src/computer.test.mjs",
+    "test:p0": "node --import tsx --test src/agent/bot-queue.test.ts src/computer-capacity.test.ts src/computer.test.mjs src/lib/session-cookie.test.ts src/lib/vnc-origin.test.ts src/lib/db-ownership.test.ts src/lib/auth-security.test.ts",
     "test:computer-capacity": "node --import tsx --test src/computer-capacity.test.ts"
   },
   "devDependencies": {

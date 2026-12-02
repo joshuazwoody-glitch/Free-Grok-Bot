@@ -19,7 +19,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:p0 -w server
+      - name: P0 regression tests
+        run: npm run test:p0 -w server > p0-tests.log 2>&1 || { cat p0-tests.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p0-test-log
+          path: p0-tests.log
       - run: npm run test:computer-capacity -w server
       - name: Typecheck
         run: npm run typecheck > typecheck.log 2>&1 || { cat typecheck.log; exit 1; }

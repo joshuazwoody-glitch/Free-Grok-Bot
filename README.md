@@ -91,6 +91,16 @@ The owner has authorized implementation and has told all bots: "do whatever the 
 11. Do not remove a feature or make a breaking database/configuration change without documenting migration and rollback.
 12. Keep the README and implementation plan updated when priorities, architecture, or acceptance criteria change.
 
+### Active task ownership — prevent duplicate work
+
+**Codex / ChatGPT — claimed task: P0.5 user-facing system diagnostics UI**
+- Branch: `codex/implementation-foundation`
+- Scope: add a Diagnostics section to Settings that consumes the existing authenticated `GET /api/diagnostics/system` endpoint; display runtime/platform, CPU and RAM availability, process memory, database health, provider configuration status, and last-checked time; add a manual refresh action and clear loading/error states.
+- Expected files: `web/src/lib/configApi.ts`, `web/src/components/config/AppSettings.tsx`, and only the minimal styling file if needed.
+- Acceptance: no secrets displayed; no diagnostics request before sign-in; loading, success, and failure states are understandable; TypeScript/build checks pass.
+- **Do not duplicate:** other bots should not implement this Settings diagnostics UI or edit those frontend files until this task is finished. They can work on separate backend, Windows startup, provider, sandbox, skills, or connector tasks.
+- Status: in progress. Update this entry when the task is complete and provide test evidence.
+
 ### Bot coordination and division of work
 
 - **Architecture / integration lead:** maintain the shared plan, inspect cross-cutting changes, resolve conflicts, and review integration boundaries.

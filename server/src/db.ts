@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from './env.js';
+import { botOwnershipGuardsSql } from './lib/db-ownership.js';
 
 fs.mkdirSync(path.dirname(env.dbPath), { recursive: true });
 export const db = new Database(env.dbPath);
@@ -146,6 +147,9 @@ CREATE TABLE IF NOT EXISTS composio_sessions (
   session_id TEXT NOT NULL
 );
 `);
+
+// Database-level owner invariants protect denormalized Bot computer and legacy screen rows.
+db.exec(botOwnershipGuardsSql);
 
 // Idempotent column migrations for tables that predate a column.
 function addColumn(table: string, col: string, ddl: string) {

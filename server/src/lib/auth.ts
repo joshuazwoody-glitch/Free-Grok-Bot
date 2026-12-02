@@ -1,5 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono';
-import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { setCookie, deleteCookie } from 'hono/cookie';
 import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { token } from './ids.js';
@@ -21,7 +21,7 @@ export function createSession(c: Context, userId: string) {
 
 export function destroySession(c: Context) {
   for (const name of [COOKIE, LEGACY_COOKIE]) {
-    const t = getCookie(c, name);
+    const t = readCookieValue(c.req.header('cookie'), name);
     if (t) db.prepare('DELETE FROM auth_sessions WHERE token=?').run(t);
     deleteCookie(c, name, { path: '/' });
   }
@@ -45,7 +45,7 @@ export function userFromCookieHeader(cookieHeader: string | undefined): User | n
 }
 
 export const requireUser: MiddlewareHandler<AuthVars> = async (c, next) => {
-  const u = userFromToken(getCookie(c, COOKIE) ?? getCookie(c, LEGACY_COOKIE));
+  const u = userFromCookieHeader(c.req.header('cookie'));
   if (!u) return c.json({ error: 'unauthenticated' }, 401);
   c.set('user', u);
   await next();

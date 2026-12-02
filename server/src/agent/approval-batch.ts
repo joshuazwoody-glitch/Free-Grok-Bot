@@ -48,7 +48,7 @@ export function approvalArgsHash(argumentsJson: string): string {
   return sha256(argumentsJson);
 }
 
-const SENSITIVE_ARGUMENT_KEY = /(?:password|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)/i;
+const SENSITIVE_ARGUMENT_KEY = /(?:password|secret|api[_-]?key|authorization|cookie|credential|private[_-]?key|(?:access|refresh|session|auth)[_-]?token|^token$|bearer)/i;
 
 function redactSensitiveArguments(value: any, depth = 0): any {
   if (depth > 12) return '[REDACTED: nesting limit]';

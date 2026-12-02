@@ -96,7 +96,7 @@ export function ComputerViewer() {
         ) : (
           <div className="viewer__overlay viewer__overlay--asleep">
             <span className="viewer__sleep-face"><i /><i /></span>
-            <span>{busy ? computerStatusText(computer) : 'The computer is asleep.'}</span>
+            <span>{busy ? computerStatusText(botComputer) : 'The computer is asleep.'}</span>
             {!busy && <button type="button" className="btn btn--light" onClick={() => api.ensureComputer(bot.id).then(() => useStore.getState().loadComputer()).catch(() => {})}>Wake computer</button>}
             {botComputer?.error && <span className="viewer__err">{botComputer.error}</span>}
           </div>

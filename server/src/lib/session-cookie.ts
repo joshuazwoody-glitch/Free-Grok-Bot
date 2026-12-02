@@ -5,7 +5,7 @@
 export function readCookieValue(header: string | undefined, name: string): string | undefined {
   if (!header || !name) return undefined;
   const prefix = `${name}=`;
-  const part = header.split(/;\\s*/).find((entry) => entry.startsWith(prefix));
+  const part = header.split(/;\s*/).find((entry) => entry.startsWith(prefix));
   if (!part) return undefined;
   try { return decodeURIComponent(part.slice(prefix.length)); } catch { return undefined; }
 }

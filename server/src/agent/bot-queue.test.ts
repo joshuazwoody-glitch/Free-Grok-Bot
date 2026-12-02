@@ -62,3 +62,49 @@ test('run rejects queued maintenance work invalidated by stop', async () => {
   await stopping;
   await assert.rejects(maintenance, /cancelled before it started/);
 });
+
+test('stopAndDrain awaits process cleanup before releasing the drain barrier', async () => {
+  const q = new BotQueue();
+  const workGate = deferred<void>();
+  const cleanupGate = deferred<void>();
+  let cleanupStarted = false;
+  let workStarted = false;
+  let workFinished = false;
+  q.enqueue('a', async () => { workStarted = true; await workGate.promise; workFinished = true; }, () => {});
+  await Promise.resolve();
+  assert.equal(workStarted, true);
+  const stopping = q.stopAndDrain('a', async () => {
+    cleanupStarted = true;
+    await cleanupGate.promise;
+  });
+  await Promise.resolve();
+  assert.equal(cleanupStarted, true);
+  assert.equal(workFinished, false);
+  let settled = false;
+  void stopping.then(() => { settled = true; });
+  cleanupGate.resolve(undefined);
+  await Promise.resolve();
+  assert.equal(settled, false);
+  workGate.resolve(undefined);
+  await stopping;
+  assert.equal(workFinished, true);
+  assert.equal(q.isBusy('a'), false);
+});
+
+test('stopAndDrain still waits for active work before reporting cleanup failure', async () => {
+  const q = new BotQueue();
+  const gate = deferred<void>();
+  let workStarted = false;
+  q.enqueue('a', async () => { workStarted = true; await gate.promise; }, () => {});
+  await Promise.resolve();
+  assert.equal(workStarted, true);
+  const stopping = q.stopAndDrain('a', async () => { throw new Error('browser cleanup failed'); });
+  let settled = false;
+  const rejected = assert.rejects(stopping, /browser cleanup failed/).then(() => { settled = true; });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  gate.resolve(undefined);
+  await rejected;
+  assert.equal(q.isBusy('a'), false);
+  assert.equal(q.isStopping('a'), true);
+});

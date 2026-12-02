@@ -45,7 +45,7 @@ export const api = {
   setRoutine: (rid: string, enabled: boolean) => req<{ routine: Routine }>('PATCH', `/routines/${rid}`, { enabled }),
 
   computer: () => req<{ computer: ComputerState }>('GET', '/computer'),
-  ensureComputer: () => req<{ computer: ComputerState }>('POST', '/computer/ensure'),
+  ensureComputer: (botId: string) => req<{ computer: ComputerState; botComputer: NonNullable<ComputerState['bots']>[number] }>('POST', '/computer/ensure', { botId }),
 
   apps: (search = '', category = '') => req<AppsResponse>('GET', `/apps?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}`),
   connect: (slug: string, botId?: string, seq?: number) => req<{ redirectUrl: string }>('POST', `/apps/${slug}/connect`, { botId, seq }),

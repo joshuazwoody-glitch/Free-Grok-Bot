@@ -1,15 +1,17 @@
 import { Hono } from 'hono';
 import { db, now } from './db.js';
+import { env } from './env.js';
 import './db-config.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
+import { findOwnedBot } from './lib/ownership.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { getBotRow, listRoutines, listTasks } from './store.js';
-import { BOX_ROOT, chromeProfilePattern, computerState, ensureComputer, linkLegacyBoxRoot } from './computer.js';
+import { listRoutines, listTasks } from './store.js';
+import { BOX_ROOT, botComputerState, computerState, ensureBotComputer, terminateBotBrowser } from './computer.js';
 import { orgo } from './orgo.js';
-import { runInBotQueue } from './agent/loop.js';
+import { isBotStopping, resumeBot, runInBotQueue, stopBotAndWait } from './agent/loop.js';
 import { consolidateBot, historySize, maybeCompact, memoryConfig } from './agent/memory.js';
-import { idleConfig, viewerCount } from './idle.js';
+import { idleConfig, viewerCount, viewerCountForUser } from './idle.js';
 import { loadHistory } from './store.js';
 import type { LibraryFile, Memory, Skill } from './types.js';
 
@@ -19,12 +21,10 @@ import type { LibraryFile, Memory, Skill } from './types.js';
  */
 export const configApi = new Hono<AuthVars>();
 
-for (const p of ['/bots/*', '/skills/*', '/computer/*']) configApi.use(p, requireUser);
+// No config endpoint is public; protect every current and future route by default.
+configApi.use('*', requireUser);
 
-const ownBot = (userId: string, id: string) => {
-  const b = getBotRow(id);
-  return b && b.user_id === userId ? b : null;
-};
+const ownBot = findOwnedBot;
 
 const toMemory = (m: any): Memory => ({ id: m.id, botId: m.bot_id, text: m.text, createdAt: m.created_at, source: m.source === 'learned' ? 'learned' : 'chat' });
 const toSkill = (s: any): Skill => ({ id: s.id, botId: s.bot_id, name: s.name, description: s.description ?? '', body: s.body, createdAt: s.created_at, updatedAt: s.updated_at ?? s.created_at });
@@ -155,15 +155,12 @@ export function parseLs(out: string): LibraryFile[] {
 }
 
 /** The bot's computer id if it is awake (or `wake` is set), plus the bot's leased screen if it has one. */
-async function boxFor(userId: string, botId: string, wake: boolean): Promise<{ computerId: string; screenId?: string } | null> {
-  const comp = db.prepare('SELECT orgo_id, status FROM computers WHERE user_id=?').get(userId) as any;
-  let computerId: string | null = comp?.status === 'running' ? comp.orgo_id : null;
-  if (!computerId && wake) computerId = await ensureComputer(userId);
+async function boxFor(userId: string, botId: string, wake: boolean): Promise<{ computerId: string; screenId: string } | null> {
+  const comp = botComputerState(userId, botId);
+  let computerId: string | null = comp?.status === 'running' ? comp.orgoId : null;
+  if (!computerId && wake) computerId = await ensureBotComputer(userId, botId);
   if (!computerId) return null;
-  await linkLegacyBoxRoot(computerId);
-  // Use the bot's own screen when it has one; never lease (and evict) a screen just to list files.
-  const scr = db.prepare('SELECT screen_id FROM screens WHERE bot_id=?').get(botId) as any;
-  return { computerId, screenId: scr?.screen_id };
+  return { computerId, screenId: 'default' };
 }
 
 configApi.get('/bots/:id/files', async (c) => {
@@ -207,11 +204,18 @@ configApi.post('/bots/:id/files/download', async (c) => {
 
 configApi.get('/computer/details', (c) => {
   const userId = c.get('user').id;
-  const leases = db.prepare('SELECT bot_id, screen_id, last_used_at FROM screens WHERE user_id=? ORDER BY last_used_at DESC').all(userId) as any[];
+  const computers = db.prepare('SELECT bot_id, orgo_id, status, error, updated_at FROM bot_computers WHERE user_id=? ORDER BY updated_at DESC').all(userId) as any[];
+  const legacy = db.prepare('SELECT status, error FROM computers WHERE user_id=?').get(userId) as any;
   return c.json({
     computer: computerState(userId),
-    screens: leases.map((l) => ({ botId: l.bot_id, screenId: l.screen_id, lastUsedAt: l.last_used_at })),
-    hibernation: { idleMinutes: idleConfig.idleMin, viewers: viewerCount(userId), dryRun: idleConfig.dryRun },
+    computers: computers.map((item) => ({ botId: item.bot_id, orgoId: item.orgo_id, status: item.status, error: item.error, updatedAt: item.updated_at })),
+    capacity: {
+      maxBotComputers: env.orgoMaxBotComputers,
+      allocatedBotComputers: computers.filter((item) => !!item.orgo_id).length,
+      note: 'This is an application safety cap, not a price quote or a guarantee of Orgo workspace capacity. Check your Orgo plan and billing before increasing it.',
+    },
+    legacySharedComputer: legacy ? { status: legacy.status, preserved: true } : null,
+    hibernation: { idleMinutes: idleConfig.idleMin, viewers: viewerCountForUser(userId), dryRun: idleConfig.dryRun },
   });
 });
 
@@ -220,22 +224,18 @@ configApi.post('/bots/:id/screen/reset', async (c) => {
   const user = c.get('user');
   const b = ownBot(user.id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  const lease = db.prepare('SELECT screen_id FROM screens WHERE bot_id=?').get(b.id) as any;
-  if (!lease) return c.json({ ok: true, note: 'no screen yet' });
-  const comp = db.prepare("SELECT orgo_id FROM computers WHERE user_id=? AND status='running'").get(user.id) as any;
-  if (!comp?.orgo_id) return c.json({ error: 'Wake the computer first' }, 409);
-  const profile = `${BOX_ROOT}/profiles/${b.id}`;
+  const comp = botComputerState(user.id, b.id);
+  if (!comp?.orgoId || comp.status !== 'running') return c.json({ error: 'Wake this Bot computer first' }, 409);
+  if (viewerCount(b.id) > 0) return c.json({ error: 'Close this Bot desktop viewer before resetting its browser.' }, 409);
+  if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
   try {
-    await linkLegacyBoxRoot(comp.orgo_id);
-    await orgo.bash(comp.orgo_id, undefined, `pkill -f ${shq(chromeProfilePattern(b.id))}; rm -f ${shq(profile)}/Singleton*; echo ok`, 30).catch(() => null);
-    if (lease.screen_id !== 'default') {
-      await orgo.deleteScreen(comp.orgo_id, lease.screen_id).catch((e) => console.warn('[computer] delete screen', e?.message));
-      db.prepare('DELETE FROM screens WHERE bot_id=?').run(b.id);
-    }
-    console.log(`[computer] reset screen ${lease.screen_id} for bot ${b.id}`);
+    await stopBotAndWait(b.id, () => terminateBotBrowser(user.id, b.id, true));
+    console.log(`[computer] reset default display for bot ${b.id}`);
     hub.emit(user.id, { type: 'computer', state: computerState(user.id) });
-    return c.json({ ok: true, screenId: lease.screen_id });
+    return c.json({ ok: true, screenId: 'default' });
   } catch (e: any) {
     return c.json({ error: String(e?.message ?? e).slice(0, 300) }, 502);
+  } finally {
+    resumeBot(b.id);
   }
 });

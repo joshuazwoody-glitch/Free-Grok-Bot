@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from './env.js';
+import { botOwnershipGuardsSql } from './lib/db-ownership.js';
 
 fs.mkdirSync(path.dirname(env.dbPath), { recursive: true });
 export const db = new Database(env.dbPath);
@@ -61,6 +62,15 @@ CREATE TABLE IF NOT EXISTS bots (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bot_computers (
+  bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  orgo_id TEXT UNIQUE,
+  status TEXT NOT NULL DEFAULT 'absent',
+  error TEXT,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bot_computers_user ON bot_computers(user_id);
 CREATE TABLE IF NOT EXISTS rows (
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
   generation INTEGER NOT NULL,
@@ -138,6 +148,9 @@ CREATE TABLE IF NOT EXISTS composio_sessions (
 );
 `);
 
+// Database-level owner invariants protect denormalized Bot computer and legacy screen rows.
+db.exec(botOwnershipGuardsSql);
+
 // Idempotent column migrations for tables that predate a column.
 function addColumn(table: string, col: string, ddl: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -146,5 +159,7 @@ function addColumn(table: string, col: string, ddl: string) {
 addColumn('bots', 'voice', "TEXT NOT NULL DEFAULT 'luna'");
 addColumn('bots', 'voice_speed', 'REAL NOT NULL DEFAULT 1');
 addColumn('bots', 'voice_language', "TEXT NOT NULL DEFAULT 'auto'");
+addColumn('approvals', 'actions_json', 'TEXT');
+addColumn('approvals', 'args_hash', 'TEXT');
 
 export const now = () => Date.now();

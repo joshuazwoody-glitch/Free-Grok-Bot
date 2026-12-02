@@ -47,11 +47,13 @@ export class BotQueue {
   }
 
   /** Block new work, invalidate queued work, and wait for active work to finish. */
-  async stopAndDrain(botId: string, stopActive: () => void): Promise<void> {
+  async stopAndDrain(botId: string, stopActive: () => void | Promise<void>): Promise<void> {
     this.stopping.add(botId);
     this.cancelQueued(botId);
-    stopActive();
+    let cleanupError: unknown;
+    try { await stopActive(); } catch (error) { cleanupError = error; }
     await (this.tails.get(botId) ?? Promise.resolve());
+    if (cleanupError) throw cleanupError;
   }
 
   resume(botId: string) {

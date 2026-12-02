@@ -80,9 +80,12 @@ export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
 }
 
 /** Rewrite an existing row's body (e.g. streaming text, card status). */
-export function updateRow(botId: string, seq: number, body: RowBody): Row | null {
+export function updateRow(botId: string, seq: number, body: RowBody, expectedGeneration?: number): Row | null {
   const tx = db.transaction(() => {
     const b = db.prepare('SELECT user_id, generation FROM bots WHERE id=?').get(botId) as any;
+    // A delayed result must never rewrite a reused sequence number after Fresh/reset,
+    // or throw after its Bot has been deleted.
+    if (!b || (expectedGeneration !== undefined && b.generation !== expectedGeneration)) return null;
     const existing = db.prepare('SELECT * FROM rows WHERE bot_id=? AND generation=? AND seq=?').get(botId, b.generation, seq) as any;
     if (!existing) return null;
     const rev = bumpRev(botId);

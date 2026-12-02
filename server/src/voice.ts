@@ -7,6 +7,7 @@ import OpenAI from 'openai';
 import { db, now } from './db.js';
 import { env } from './env.js';
 import { newId } from './lib/ids.js';
+import { findOwnedBot } from './lib/ownership.js';
 import type { AuthVars } from './lib/auth.js';
 import { appendRow, emitBot, getBotRow, getLive, listRoutines, listTasks, updateRow } from './store.js';
 import { enqueue } from './agent/loop.js';
@@ -69,11 +70,7 @@ function settingsOf(bot: any) {
 
 // ---------- helpers ----------
 
-function ownBot(userId: string, botId: string | undefined) {
-  if (!botId) return null;
-  const b = getBotRow(botId);
-  return b && b.user_id === userId ? b : null;
-}
+const ownBot = findOwnedBot;
 
 const ACTIVITY_WORDS: Partial<Record<ActivityKind, string>> = {
   thinking: 'working out a plan', working: 'on the task', searching_web: 'searching the web', reading_web: 'reading a web page',
@@ -394,7 +391,7 @@ voiceApi.post('/end', async (c) => {
 
   // Summarise in the background and rewrite the row.
   summarizeCall(bot.name, lines, call.tasks)
-    .then((summary) => { if (summary) updateRow(bot.id, row.seq, callEvent(`${base}. ${summary}`, { ...record, summary })); })
+    .then((summary) => { if (summary) updateRow(bot.id, row.seq, callEvent(`${base}. ${summary}`, { ...record, summary }), row.generation); })
     .catch((e) => console.warn('[voice] call summary failed:', e?.message));
   return c.json({ ok: true, seq: row.seq });
 });

@@ -14,13 +14,14 @@ type Conn = 'connecting' | 'connected' | 'disconnected' | 'error';
 export function ComputerViewer() {
   const bot = useSelectedBot();
   const computer = useStore((s) => s.computer);
+  const botComputer = computer?.bots?.find((item) => item.botId === bot?.id) ?? null;
   const set = useStore((s) => s.set);
   const screenRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFBType | null>(null);
   const [mode, setMode] = useState<Mode>('watch');
   const [conn, setConn] = useState<Conn>('connecting');
   const [attempt, setAttempt] = useState(0);
-  const running = computer?.status === 'running';
+  const running = botComputer?.status === 'running';
   const close = () => set({ viewerOpen: false });
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export function ComputerViewer() {
   }, [bot?.id, running, mode, attempt]);
 
   if (!bot) return null;
-  const busy = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
+  const busy = botComputer?.status === 'starting' || botComputer?.status === 'resuming' || botComputer?.status === 'creating';
 
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label={`${bot.name}'s computer`} style={botVars(bot.avatarColor)}>
@@ -72,7 +73,7 @@ export function ComputerViewer() {
         <div className="viewer__title">
           <BotAvatarFor bot={bot} size={24} />
           <span>{bot.name}'s computer</span>
-          <span className="viewer__status">{computerStatusText(computer)}</span>
+          <span className="viewer__status">{computerStatusText(botComputer)}</span>
         </div>
         <button type="button" className="viewer__close" onClick={close} aria-label="Close computer"><Icon name="close" color="#FFFFFF" /></button>
       </div>
@@ -95,9 +96,9 @@ export function ComputerViewer() {
         ) : (
           <div className="viewer__overlay viewer__overlay--asleep">
             <span className="viewer__sleep-face"><i /><i /></span>
-            <span>{busy ? computerStatusText(computer) : 'The computer is asleep.'}</span>
-            {!busy && <button type="button" className="btn btn--light" onClick={() => api.ensureComputer().catch(() => {})}>Wake computer</button>}
-            {computer?.error && <span className="viewer__err">{computer.error}</span>}
+            <span>{busy ? computerStatusText(botComputer) : 'The computer is asleep.'}</span>
+            {!busy && <button type="button" className="btn btn--light" onClick={() => api.ensureComputer(bot.id).then(() => useStore.getState().loadComputer()).catch(() => {})}>Wake computer</button>}
+            {botComputer?.error && <span className="viewer__err">{botComputer.error}</span>}
           </div>
         )}
       </div>

@@ -5,6 +5,8 @@ import { orgo } from '../orgo.js';
 import { BOX_ROOT, chromeProfilePattern, screenFor } from '../computer.js';
 import { appendRow, getBotRow, listRoutines, toRoutine, describeCron } from '../store.js';
 import { executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
+import { nativeToolDecision } from './native-policy.js';
+import { approvalBatchSlugs } from './approval-batch.js';
 import { scheduleRoutine, unscheduleRoutine } from '../routines.js';
 import { createEventRoutine, deleteEventTrigger, describeEvent, listTriggerTypes } from '../triggers.js';
 import { setCheckins } from '../proactive.js';
@@ -405,11 +407,19 @@ export const TOOLS: ToolDef[] = [
     label: 'Wrapping up a helper',
     impl: async (a, ctx) => {
       const subId = String(a.subagent_id);
-      const { stopBotAndWait } = await import('./loop.js');
+      const { stopBotAndWait, resumeBot } = await import('./loop.js');
+      const { deleteBotComputer } = await import('../computer.js');
       const exists = db.prepare('SELECT 1 FROM bots WHERE id=? AND parent_bot_id=?').get(subId, ctx.botId);
       if (!exists) return { output: 'No such subagent.' };
       await stopBotAndWait(subId);
-      return { output: deleteSubagent(ctx.botId, subId) ? 'Stopped and removed.' : 'No such subagent.' };
+      try {
+        await deleteBotComputer(ctx.userId, subId);
+        for (const routine of listRoutines(subId)) unscheduleRoutine(routine.id);
+        return { output: deleteSubagent(ctx.botId, subId) ? 'Stopped and removed.' : 'No such subagent.' };
+      } catch (e: any) {
+        resumeBot(subId);
+        return { output: `Could not safely remove subagent computer: ${e?.message ?? e}` };
+      }
     },
   },
   {
@@ -478,25 +488,64 @@ export function functionSchemas() {
 
 export type Decision = 'allow' | 'ask' | 'block';
 
-/** Composio meta tools that only discover tools. Others (remote workbench/bash, proxy calls) can run any action. */
+export interface PolicyAction { slug: string; decision: Decision }
+export interface ToolPolicy {
+  decision: Decision;
+  key: string;
+  toolkit?: string;
+  title: string;
+  actions: PolicyAction[];
+  reason?: string;
+}
+
+/** Composio meta tools that only discover tools. Others can execute real actions. */
 const DISCOVERY_META_TOOLS = new Set(['COMPOSIO_SEARCH_TOOLS', 'COMPOSIO_GET_TOOL_SCHEMAS']);
 
-export function policyFor(userId: string, toolName: string, args: any): { decision: Decision; key: string; toolkit?: string; title: string } {
-  if (toolMap.has(toolName) || DISCOVERY_META_TOOLS.has(toolName)) return { decision: 'allow', key: toolName, title: toolName };
-  let slugs = innerToolSlugs(toolName, args);
-  // Fail closed: a meta tool we can't see inside (or a batch we can't parse) is gated under its own name.
-  if (!slugs.length) slugs = [toolName];
+export function policyFor(userId: string, toolName: string, args: any): ToolPolicy {
+  if (toolMap.has(toolName)) {
+    const saved = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, toolName) as any;
+    const decision = nativeToolDecision(toolName, saved?.mode);
+    return { decision, key: toolName, title: humanizeSlug(toolName), actions: [{ slug: toolName, decision }] };
+  }
+  if (DISCOVERY_META_TOOLS.has(toolName)) return { decision: 'allow', key: toolName, title: toolName, actions: [] };
+
+  let slugs: string[];
+  if (toolName === 'COMPOSIO_MULTI_EXECUTE_TOOL') {
+    const batch = approvalBatchSlugs(toolName, args);
+    if (!batch.valid) {
+      return { decision: 'block', key: toolName, title: 'Uninspectable action batch', actions: [], reason: batch.reason };
+    }
+    slugs = batch.slugs;
+  } else {
+    slugs = innerToolSlugs(toolName, args);
+    // Unknown meta tools fail closed under their own identity.
+    if (!slugs.length) slugs = [toolName];
+  }
+
+  const actions: PolicyAction[] = [];
   let decision: Decision = 'allow';
-  let key = slugs[0];
+  let key = slugs[0] ?? toolName;
   for (const slug of slugs) {
     const p = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, slug) as any;
     const mode = p?.mode ?? (isReadOnlySlug(slug) ? 'always_allow' : 'needs_approval');
-    if (mode === 'blocked') return { decision: 'block', key: slug, title: humanizeSlug(slug) };
-    if (mode === 'needs_approval') { decision = 'ask'; key = slug; }
+    const actionDecision: Decision = mode === 'blocked' ? 'block' : mode === 'needs_approval' ? 'ask' : 'allow';
+    actions.push({ slug, decision: actionDecision });
+    if (actionDecision === 'block') {
+      return { decision: 'block', key: slug, title: humanizeSlug(slug), toolkit: slug.split('_')[0].toLowerCase(), actions, reason: `Action ${slug} is blocked by your tool policy; the whole batch was stopped.` };
+    }
+    if (actionDecision === 'ask') {
+      decision = 'ask';
+      key = slug;
+    }
   }
-  return { decision, key, toolkit: key.split('_')[0].toLowerCase(), title: humanizeSlug(key) };
-}
 
+  const toolkits = [...new Set(slugs.map((slug) => slug.split('_')[0].toLowerCase()))];
+  const toolkit = toolkits.length === 1 ? toolkits[0] : undefined;
+  const title = toolName === 'COMPOSIO_MULTI_EXECUTE_TOOL'
+    ? `${slugs.length} connected-app action${slugs.length === 1 ? '' : 's'}`
+    : humanizeSlug(key);
+  return { decision, key, title, toolkit, actions };
+}
 export function humanizeSlug(slug: string) {
   const parts = slug.split('_');
   const app = parts.shift() ?? '';

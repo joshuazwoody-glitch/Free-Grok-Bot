@@ -14,7 +14,7 @@ import { Glyph } from './config/glyphs';
 import { LibraryTab } from './config/LibraryTab';
 import { BotTasks } from './config/TasksView';
 
-export function computerStatusText(c: ComputerState | null): string {
+export function computerStatusText(c: { status: ComputerState['status'] } | null): string {
   switch (c?.status) {
     case 'running': return 'Awake';
     case 'starting': case 'resuming': return 'Waking up…';
@@ -55,9 +55,10 @@ function RoutineRow({ r }: { r: Routine }) {
 
 function ComputerCard({ bot }: { bot: Bot }) {
   const computer = useStore((s) => s.computer);
+  const botComputer = computer?.bots?.find((item) => item.botId === bot.id) ?? null;
   const set = useStore((s) => s.set);
   const [shot, setShot] = useState<string | null>(null);
-  const running = computer?.status === 'running';
+  const running = botComputer?.status === 'running';
 
   // Refresh the thumbnail every ~4s while visible and awake. 204 = no screen yet.
   useEffect(() => {
@@ -86,13 +87,13 @@ function ComputerCard({ bot }: { bot: Bot }) {
     return () => { alive = false; clearInterval(t); if (url) URL.revokeObjectURL(url); };
   }, [bot.id, running]);
 
-  const busy = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
+  const busy = botComputer?.status === 'starting' || botComputer?.status === 'resuming' || botComputer?.status === 'creating';
   return (
     <div className="panel-card">
       <div className="panel-row panel-row--computer" role="button" tabIndex={0} onClick={() => set({ viewerOpen: true })} onKeyDown={(e) => { if (e.key === 'Enter') set({ viewerOpen: true }); }}>
         <span className="panel-row__text">
           <span className="panel-row__title">Bot's computer</span>
-          <span className="panel-row__meta">{computerStatusText(computer)}{computer?.error && computer.status === 'error' ? ` · ${computer.error}` : ''}</span>
+          <span className="panel-row__meta">{computerStatusText(botComputer)}{botComputer?.error && botComputer.status === 'error' ? ` · ${botComputer.error}` : ''}</span>
         </span>
         <span className={`computer-thumb${shot ? ' has-shot' : ''}`}>
           {shot ? <img src={shot} alt="Bot's screen" /> : running || busy ? (
@@ -107,7 +108,7 @@ function ComputerCard({ bot }: { bot: Bot }) {
         </span>
       </div>
       {!running && !busy && (
-        <button type="button" className="panel-row panel-row--action" onClick={() => api.ensureComputer().catch(() => {})}>
+        <button type="button" className="panel-row panel-row--action" onClick={() => api.ensureComputer(bot.id).then(() => useStore.getState().loadComputer()).catch(() => {})}>
           <Icon name="monitor" size={14} opacity={0.56} /> Wake computer
         </button>
       )}

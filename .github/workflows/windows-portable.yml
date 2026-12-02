@@ -1,0 +1,121 @@
+name: Windows portable ZIP
+
+on:
+  push:
+    branches:
+      - work/windows-portable-zip-launcher
+      - release/p0-test-integration
+  pull_request:
+    paths:
+      - 'installer.bat'
+      - 'start.bat'
+      - 'stop.bat'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'server/**'
+      - 'web/**'
+      - '.env.example'
+      - '.github/workflows/windows-portable.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: Audit production dependencies
+        run: npm audit --audit-level=high
+      - name: Verify bundled SQLite binary
+        run: node --input-type=module -e "import Database from 'better-sqlite3'; const db = new Database(':memory:'); if (db.prepare('SELECT 1 AS ok').get().ok !== 1) process.exit(1); db.close();"
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build production app
+        run: npm run build
+      - name: Validate launcher files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($script in @('scripts/start-windows.ps1', 'scripts/stop-windows.ps1')) {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count) { throw "PowerShell syntax errors in $script`: $($errors -join '; ')" }
+          }
+          foreach ($file in @('installer.bat', 'start.bat', 'stop.bat', 'scripts/start-windows.ps1', 'scripts/stop-windows.ps1', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
+            if (-not (Test-Path $file)) { throw "Required portable package file missing: $file" }
+          }
+          $installer = Get-Content installer.bat -Raw
+          $start = Get-Content start.bat -Raw
+          if ($installer -notmatch 'npm ci --ignore-scripts') { throw 'installer.bat must use npm ci --ignore-scripts to avoid an implicit native rebuild' }
+          $sampleEnv = Get-Content .env.example -Raw
+          $configuredEnv = [regex]::Replace($sampleEnv, '(?m)^APP_URL=http://localhost:5173(?=\s*(?:#|$))', 'APP_URL=http://localhost:8787')
+          if ($configuredEnv -notmatch '(?m)^APP_URL=http://localhost:8787\s+#') { throw 'installer.bat APP_URL rewrite must handle the commented .env.example line' }
+          if ($installer -notmatch 'SESSION_SECRET') { throw 'installer.bat must create a local session secret' }
+          if ($start -notmatch 'start-windows.ps1') { throw 'start.bat must invoke the background launcher' }
+          $stop = Get-Content stop.bat -Raw
+          if ($stop -notmatch 'stop-windows.ps1') { throw 'stop.bat must invoke the stop helper' }
+          $stopScript = Get-Content scripts/stop-windows.ps1 -Raw
+          if ($stopScript -notmatch 'Stop-Process' -or -not $stopScript.Contains('server[\\/]dist[\\/]index')) { throw 'stop helper must validate and stop only the app server' }
+          if ($installer -match 'XAI_API_KEY\s*=\s*[^\s#]') { throw 'Do not embed API credentials in installer.bat' }
+      - name: Smoke-test background start and stop on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          XAI_API_KEY=ci-placeholder
+          COMPOSIO_API_KEY=ci-placeholder
+          ORGO_API_KEY=ci-placeholder
+          ORGO_WORKSPACE_ID=ci-placeholder
+          SESSION_SECRET=ci-only-not-a-real-secret
+          HOST=127.0.0.1
+          PORT=18787
+          SERVER_URL=http://localhost:18787
+          APP_URL=http://localhost:18787
+          '@ | Set-Content .env -Encoding ascii
+          $env:TEAMMATES_NO_PAUSE = '1'
+          $env:TEAMMATES_NO_BROWSER = '1'
+          try {
+            cmd.exe /c start.bat
+            if ($LASTEXITCODE -ne 0) { throw 'start.bat failed.' }
+            $healthy = $false
+            for ($i = 0; $i -lt 20; $i++) {
+              try {
+                $response = Invoke-RestMethod 'http://127.0.0.1:18787/api/health' -TimeoutSec 2
+                if ($response.ok -eq $true) { $healthy = $true; break }
+              } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $healthy) { throw 'The background server did not become healthy. See .runtime/server-error.log and .runtime/server.log.' }
+            $page = Invoke-WebRequest 'http://127.0.0.1:18787/' -TimeoutSec 5
+            if ($page.StatusCode -ne 200) { throw 'The production web app did not serve its index page.' }
+            cmd.exe /c stop.bat
+            if ($LASTEXITCODE -ne 0) { throw 'stop.bat failed.' }
+            if (Test-Path '.runtime/server.json') { throw 'stop.bat left a stale PID file behind.' }
+          } finally {
+            if (Test-Path '.runtime/server.json') { & .\\scripts\\stop-windows.ps1 }
+            Remove-Item .env -Force -ErrorAction SilentlyContinue
+            Remove-Item data -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - name: Create portable source ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git archive --format=zip --output=Free-Grok-Bot-Windows.zip HEAD
+          if (-not (Test-Path Free-Grok-Bot-Windows.zip)) { throw 'ZIP archive was not created' }
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Free-Grok-Bot-Windows
+          path: Free-Grok-Bot-Windows.zip
+          if-no-files-found: error
+          retention-days: 14

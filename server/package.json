@@ -8,7 +8,15 @@
     "start": "node --env-file=../.env dist/index.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:p0": "node --import tsx --test src/agent/bot-queue.test.ts"
+    "test:p0": "node --import tsx --test src/agent/bot-queue.test.ts src/agent/bot-stop.test.mjs src/computer-capacity.test.ts src/computer.test.mjs src/lib/db-ownership.test.ts",
+    "test:computer-capacity": "node --import tsx --test src/computer-capacity.test.ts",
+    "test:vnc-origin": "node --import tsx --test src/vnc-origin.test.ts",
+    "test:store-generation": "node --import tsx --test src/store-generation.test.mjs",
+    "test:session-cookie": "node --import tsx --test src/lib/session-cookie.test.ts src/lib/auth-session.test.mjs",
+    "test:tenant-boundaries": "node --import tsx --test src/lib/ownership.test.mjs",
+    "test:skills-context": "node --import tsx --test src/agent/skills-context.test.ts",
+    "test:policy": "node --import tsx --test src/agent/native-policy.test.ts",
+    "test:approval-batch": "node --import tsx --test src/agent/approval-batch.test.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",

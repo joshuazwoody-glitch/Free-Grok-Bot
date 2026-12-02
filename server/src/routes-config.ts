@@ -45,8 +45,10 @@ configApi.get('/providers/status', (c) => c.json({
 function setEnvValue(source: string, key: string, value: string): string {
   const lines = source.split(/\r?\n/);
   const index = lines.findIndex((line) => line.startsWith(key + '='));
-  if (index >= 0) lines[index] = key + '=' + value;
-  else lines.push(key + '=' + value);
+  const escaped = value.split('\\').join('\\\\').split('"').join('\\"');
+  const line = key + '="' + escaped + '"';
+  if (index >= 0) lines[index] = line;
+  else lines.push(line);
   return lines.filter((line, i) => line.length > 0 || i < lines.length - 1).join('\n').replace(/\n+$/, '') + '\n';
 }
 

@@ -10,7 +10,7 @@ import { systemPrompt } from './prompt.js';
 import { repairHistory } from './history.js';
 import { maybeCompact, noteUsage } from './memory.js';
 import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
-import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, sameApprovalActions } from './approval-batch.js';
+import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, sameApprovalActions } from './approval-batch.js';
 
 const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 
@@ -145,7 +145,7 @@ async function runTurn(botId: string, trigger: Trigger) {
       const st: PendingState = {
         calls: calls.map((c: any) => {
           const act = activityFor(c.name);
-          const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: c.call_id, name: c.name, label: act.label, status: 'running', args: safeParse(c.arguments) } satisfies ToolCallBody);
+          const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: c.call_id, name: c.name, label: act.label, status: 'running', args: redactArgumentsForDisplay(safeParse(c.arguments)) } satisfies ToolCallBody);
           return { call_id: c.call_id, name: c.name, arguments: c.arguments, rowSeq: row.seq };
         }),
         outputs: [],

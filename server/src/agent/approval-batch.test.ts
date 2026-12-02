@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, MAX_APPROVAL_BATCH_ACTIONS, MAX_APPROVAL_DETAIL_CHARS, sameApprovalActions } from './approval-batch.js';
+import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, MAX_APPROVAL_BATCH_ACTIONS, MAX_APPROVAL_DETAIL_CHARS, sameApprovalActions } from './approval-batch.js';
 
 test('extracts every batch action identity in original order', () => {
   const result = approvalBatchSlugs('COMPOSIO_MULTI_EXECUTE_TOOL', {
@@ -107,4 +107,17 @@ test('rejects object-valued, empty, oversized, and malformed action identities',
     approvalBatchSlugs('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: '', slug: 'GITHUB_CREATE_ISSUE' }] }),
     { valid: true, slugs: ['GITHUB_CREATE_ISSUE'] },
   );
+});
+
+test('tool-call activity payloads redact credential values before reaching the browser', () => {
+  const safe = redactArgumentsForDisplay({
+    command: 'send a message',
+    api_key: 'secret-value',
+    nested: { access_token: 'access-secret', max_tokens: 800 },
+  });
+  assert.deepEqual(safe, {
+    command: 'send a message',
+    api_key: '[REDACTED]',
+    nested: { access_token: '[REDACTED]', max_tokens: 800 },
+  });
 });

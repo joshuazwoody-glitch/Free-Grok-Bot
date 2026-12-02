@@ -6,7 +6,7 @@ import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { findOwnedBot } from './lib/ownership.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { getBotRow, listRoutines, listTasks } from './store.js';
+import { listRoutines, listTasks } from './store.js';
 import { BOX_ROOT, chromeProfilePattern, botComputerState, computerState, ensureBotComputer } from './computer.js';
 import { orgo } from './orgo.js';
 import { runInBotQueue } from './agent/loop.js';

@@ -21,3 +21,8 @@ test('does not select a target when the dialog has no focusable children', () =>
   assert.equal(getFocusWrapTarget(-1, 0, true), null);
   assert.equal(getFocusWrapTarget(-1, 0, false), null);
 });
+
+test('keeps focus on the only child for either Tab direction', () => {
+  assert.equal(getFocusWrapTarget(0, 1, true), 0);
+  assert.equal(getFocusWrapTarget(0, 1, false), 0);
+});

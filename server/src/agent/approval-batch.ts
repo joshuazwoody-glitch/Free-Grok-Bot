@@ -1,4 +1,7 @@
+import { sha256 } from '../lib/ids.js';
+
 export const MAX_APPROVAL_BATCH_ACTIONS = 25;
+export const MAX_APPROVAL_DETAIL_CHARS = 16_000;
 
 export type ApprovalBatchResult =
   | { valid: true; slugs: string[] }
@@ -31,19 +34,44 @@ export function sameApprovalActions(expected: string[], actual: string[]): boole
   return expected.length === actual.length && expected.every((slug, index) => slug === actual[index]);
 }
 
+/** Bind an approval to the exact raw model arguments, not merely the action names. */
+export function approvalArgsHash(argumentsJson: string): string {
+  return sha256(argumentsJson);
+}
+
+const SENSITIVE_ARGUMENT_KEY = /(?:password|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)/i;
+
+function redactSensitiveArguments(value: any, depth = 0): any {
+  if (depth > 12) return '[REDACTED: nesting limit]';
+  if (Array.isArray(value)) return value.map((item) => redactSensitiveArguments(item, depth + 1));
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    out[key] = SENSITIVE_ARGUMENT_KEY.test(key) ? '[REDACTED]' : redactSensitiveArguments(child, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * Show every action and its complete non-secret arguments. If the complete
+ * disclosure is too large to present, throw so the caller blocks the action
+ * rather than silently truncating something the user is being asked to approve.
+ */
 export function formatApprovalDetail(args: any, actions: { slug: string; decision: string }[]): string {
   if (!Array.isArray(actions) || actions.length === 0) return 'No inspectable actions; this request will not be approved.';
   const raw = args?.tools ?? args?.tool_calls ?? args?.actions;
   const inputs = Array.isArray(raw) ? raw : [args];
   const lines = actions.map((action, index) => {
     const item = inputs[index] ?? {};
-    const input = item.arguments ?? item.args ?? item;
-    const fields = Object.entries(input ?? {})
-      .filter(([, value]) => value === null || ['string', 'number', 'boolean'].includes(typeof value))
-      .slice(0, 6)
-      .map(([key, value]) => `${key}: ${String(value).slice(0, 160)}`);
+    const input = item.arguments ?? item.args ?? (Array.isArray(raw) ? {} : item);
     const requirement = action.decision === 'ask' ? 'REQUIRES APPROVAL' : 'read-only / already allowed';
-    return `${index + 1}. ${action.slug} — ${requirement}${fields.length ? `\n   ${fields.join('\n   ')}` : ''}`;
+    const safeArguments = redactSensitiveArguments(input);
+    const rendered = JSON.stringify(safeArguments, null, 2);
+    return `${index + 1}. ${action.slug} — ${requirement}\nArguments:\n${rendered ?? 'null'}`;
   });
-  return `This approval covers exactly ${actions.length} action(s). Every action is listed below; the batch is approved or denied as one unit.\n\n${lines.join('\n\n')}`;
+  const detail = `This approval covers exactly ${actions.length} action(s). Every action and its complete non-secret arguments are listed below. The batch is approved or denied as one unit.\n\n${lines.join('\n\n')}`;
+  if (detail.length > MAX_APPROVAL_DETAIL_CHARS) {
+    throw new Error(`Approval disclosure exceeds the safe display limit of ${MAX_APPROVAL_DETAIL_CHARS} characters. The action was blocked instead of hiding or truncating arguments.`);
+  }
+  return detail;
 }

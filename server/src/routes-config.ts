@@ -53,7 +53,7 @@ function setEnvValue(source: string, key: string, value: string): string {
 }
 
 configApi.post('/providers/configure', async (c) => {
-  const body = await c.req.json<{ xaiKey?: string; composioKey?: string; orgoKey?: string; orgoWorkspaceId?: string }>().catch(() => ({}));
+  const body = await c.req.json<{ xaiKey?: string; composioKey?: string; orgoKey?: string; orgoWorkspaceId?: string }>().catch(() => ({} as { xaiKey?: string; composioKey?: string; orgoKey?: string; orgoWorkspaceId?: string }));
   const values = {
     xaiKey: String(body.xaiKey ?? env.xaiKey).trim(),
     composioKey: String(body.composioKey ?? env.composioKey).trim(),

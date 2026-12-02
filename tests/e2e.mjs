@@ -196,6 +196,10 @@ await step('details tabs: library + tasks', async () => {
 await step('app settings: computer screens + permissions', async () => {
   await page.locator('.account__btn').click();
   await page.getByText('Settings', { exact: true }).first().click();
+  await page.locator('.cfg-nav__item', { hasText: 'Diagnostics' }).click();
+  await page.getByRole('heading', { name: 'Diagnostics' }).waitFor({ timeout: 10000 });
+  await page.getByText(/System checks passed|System needs attention/).waitFor({ timeout: 10000 });
+  await shot('10-settings-diagnostics');
   await page.locator('.cfg-nav__item', { hasText: 'Computer' }).click();
   await page.getByText(/screens in use/i).first().waitFor({ timeout: 10000 });
   await shot('10-settings-computer');

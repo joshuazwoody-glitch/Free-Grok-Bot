@@ -17,7 +17,7 @@ test('serializes work for one Bot while allowing other Bots to run', async () =>
   q.enqueue('b', async () => { order.push('b'); }, () => {});
   await Promise.resolve();
   assert.deepEqual(order, ['a:start', 'b']);
-  gate.resolve();
+  gate.resolve(undefined);
   while (q.isBusy('a')) await new Promise((r) => setImmediate(r));
   assert.deepEqual(order, ['a:start', 'b', 'a:end', 'a:second']);
 });
@@ -31,7 +31,7 @@ test('stopAndDrain aborts active work and skips queued work before resolving', a
   q.enqueue('a', async () => { queuedRan = true; }, () => {});
   const stopping = q.stopAndDrain('a', () => { stopCalled = true; });
   assert.equal(q.enqueue('a', async () => {}, () => {}), false);
-  gate.resolve();
+  gate.resolve(undefined);
   await stopping;
   assert.equal(stopCalled, true);
   assert.equal(queuedRan, false);
@@ -47,7 +47,7 @@ test('cancelQueued invalidates work that has not started', async () => {
   q.enqueue('a', async () => { await gate.promise; }, () => {});
   q.enqueue('a', async () => { queuedRan = true; }, () => {});
   q.cancelQueued('a');
-  gate.resolve();
+  gate.resolve(undefined);
   while (q.isBusy('a')) await new Promise((r) => setImmediate(r));
   assert.equal(queuedRan, false);
 });
@@ -58,7 +58,7 @@ test('run rejects queued maintenance work invalidated by stop', async () => {
   q.enqueue('a', async () => { await gate.promise; }, () => {});
   const maintenance = q.run('a', async () => 'should not run');
   const stopping = q.stopAndDrain('a', () => {});
-  gate.resolve();
+  gate.resolve(undefined);
   await stopping;
   await assert.rejects(maintenance, /cancelled before it started/);
 });

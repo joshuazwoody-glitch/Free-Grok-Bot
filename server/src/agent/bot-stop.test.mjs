@@ -8,9 +8,9 @@ process.env.ORGO_WORKSPACE_ID = 'test-workspace';
 process.env.SESSION_SECRET = 'test-session-secret';
 process.env.DB_PATH = ':memory:';
 
-const { db } = await import('./db.js');
-const { appendRow, getRow } = await import('./store.js');
-const { isBotStopping, resumeBot, stopBotAndWait } = await import('./agent/loop.js');
+const { db } = await import('../db.js');
+const { appendRow, getRow } = await import('../store.js');
+const { isBotStopping, resumeBot, stopBotAndWait } = await import('./loop.js');
 
 test('stop drains the Bot and expires its pending approval before resuming', async () => {
   const now = Date.now();

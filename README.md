@@ -83,7 +83,7 @@ The project owner explicitly authorized implementation on 2026-12-02. This super
 
 Evolve this project into a polished, Grok-inspired personal AI teammate platform that combines the strongest ideas from autonomous agents, coding assistants, computer-use agents, proactive assistants, and open agent ecosystems. It should feel like one coherent product, not a collection of disconnected demos.
 
-The product should support **both local and cloud operation**, with a clear way to switch modes. Aim for a straightforward, one-click Windows installation first, while keeping the architecture portable to macOS and Linux where practical.
+The product should support **both local and cloud operation**, with a clear way to switch modes. For the first Windows release, prefer a portable ZIP over a full installer: the user downloads and extracts it once, runs `download.bat` once to install/check prerequisites and guide configuration, then double-clicks `start.bat` for each launch. The package should make it easy to create a desktop shortcut to `start.bat`. Keep the scripts transparent, safe to rerun, and explicit about required user-supplied provider credentials; do not bundle secrets. A signed `.exe` installer is not required for the first usable release.
 
 ### Built-in skills, libraries, and connectors
 

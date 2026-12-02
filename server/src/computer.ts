@@ -3,7 +3,7 @@ import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { orgo, OrgoError } from './orgo.js';
 import type { ComputerState } from './types.js';
-import { assertBotComputerCapacity } from './computer-capacity.js';
+import { reserveBotComputerSlot } from './computer-capacity.js';
 
 /**
  * Each autonomous Bot owns one persistent Orgo Linux computer. The old per-user
@@ -13,6 +13,10 @@ import { assertBotComputerCapacity } from './computer-capacity.js';
 const botInflight = new Map<string, Promise<string>>();
 const botSuspending = new Map<string, Promise<void>>();
 const deletingBotComputers = new Set<string>();
+
+class BotComputerProvisioningInProgressError extends Error {
+  constructor() { super('This Bot computer is already being provisioned by another server process. Retry shortly.'); }
+}
 
 /** Per-bot Chrome profiles and Library files live under this directory on the box. */
 export const BOX_ROOT = '/root/teammates';
@@ -112,7 +116,8 @@ function botRowFor(userId: string, botId: string) {
   if (!bot) throw new Error('Bot not found');
   let row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
   if (!row) {
-    db.prepare("INSERT INTO bot_computers(bot_id,user_id,status,updated_at) VALUES (?,?,'absent',?)").run(botId, userId, now());
+    // INSERT OR IGNORE handles two processes racing to create the same Bot's initial row.
+    db.prepare("INSERT OR IGNORE INTO bot_computers(bot_id,user_id,status,updated_at) VALUES (?,?,'absent',?)").run(botId, userId, now());
     row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId);
   }
   return { bot, row };
@@ -124,19 +129,6 @@ function setBotStatus(userId: string, botId: string, status: ComputerState['stat
   hub.emit(userId, { type: 'computer', state: computerState(userId) });
 }
 
-/** Atomically reserve capacity before creating a provider resource; no silent plan upgrades or shared fallback. */
-function reserveBotComputerSlot(userId: string, botId: string) {
-  const reserve = db.transaction(() => {
-    const row = db.prepare(
-      "SELECT COUNT(*) AS count FROM bot_computers WHERE user_id=? AND bot_id<>? AND (orgo_id IS NOT NULL OR status='creating')",
-    ).get(userId, botId) as { count: number };
-    assertBotComputerCapacity(row.count, env.orgoMaxBotComputers);
-    db.prepare("UPDATE bot_computers SET status='creating', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?")
-      .run(now(), botId, userId);
-  });
-  reserve.immediate();
-  hub.emit(userId, { type: 'computer', state: computerState(userId) });
-}
 
 /** Provision or wake exactly one persistent Orgo computer for this Bot. Never use the legacy shared box. */
 export function ensureBotComputer(userId: string, botId: string): Promise<string> {
@@ -145,20 +137,27 @@ export function ensureBotComputer(userId: string, botId: string): Promise<string
   if (existing) return existing;
   const p = (async () => {
     await botSuspending.get(botId)?.catch(() => {});
-    const { bot, row } = botRowFor(userId, botId);
+    const { bot } = botRowFor(userId, botId);
+    let row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
     try {
       if (!row.orgo_id) {
         await ensureWorkspace();
-        reserveBotComputerSlot(userId, botId);
-        const safeName = String(bot.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'bot';
-        const c = await orgo.createComputer(`teammates-${safeName}-${botId.slice(-8)}`, `teammates-bot-${botId}`);
-        setBotStatus(userId, botId, mapStatus(c.status), { orgoId: c.id });
-        if (c.status !== 'running') await waitRunning(c.id);
-        await prepareBox(c.id);
-        setBotStatus(userId, botId, 'running', { orgoId: c.id });
-        return c.id;
+        const reservation = reserveBotComputerSlot(db as any, userId, botId, env.orgoMaxBotComputers);
+        if (reservation.kind === 'busy') throw new BotComputerProvisioningInProgressError();
+        hub.emit(userId, { type: 'computer', state: computerState(userId) });
+        if (reservation.kind === 'reserved') {
+          const safeName = String(bot.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'bot';
+          const created = await orgo.createComputer(`teammates-${safeName}-${botId.slice(-8)}`, `teammates-bot-${botId}`);
+          setBotStatus(userId, botId, mapStatus(created.status), { orgoId: created.id });
+          if (created.status !== 'running') await waitRunning(created.id);
+          await prepareBox(created.id);
+          setBotStatus(userId, botId, 'running', { orgoId: created.id });
+          return created.id;
+        }
+        // Another process completed the create after our first read. Continue by waking that VM.
+        row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
       }
-
+      if (!row?.orgo_id) throw new Error('Bot computer reservation completed without a provider computer ID');
       const c = await orgo.getComputer(row.orgo_id);
       if (c.status === 'running') {
         if (row.status !== 'running') setBotStatus(userId, botId, 'running');
@@ -182,6 +181,8 @@ export function ensureBotComputer(userId: string, botId: string): Promise<string
       setBotStatus(userId, botId, 'running');
       return c.id;
     } catch (e: any) {
+      // Do not overwrite another process's in-progress reservation with an error state.
+      if (e instanceof BotComputerProvisioningInProgressError) throw e;
       if (e instanceof OrgoError && e.status === 404) {
         db.prepare("UPDATE bot_computers SET orgo_id=NULL, status='absent', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?").run(now(), botId, userId);
       }

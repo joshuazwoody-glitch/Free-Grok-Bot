@@ -21,5 +21,5 @@ const NATIVE_TOOLS_WITHOUT_APPROVAL = new Set([
 export type NativeToolDefaultMode = 'always_allow' | 'needs_approval';
 
 export function nativeToolDefaultMode(toolName: string): NativeToolDefaultMode {
-  return READ_ONLY_NATIVE_TOOLS.has(toolName) ? 'always_allow' : 'needs_approval';
+  return NATIVE_TOOLS_WITHOUT_APPROVAL.has(toolName) ? 'always_allow' : 'needs_approval';
 }

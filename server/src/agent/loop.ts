@@ -36,22 +36,58 @@ const KEEP_IMAGES = 3;
 
 const queues = new Map<string, Promise<void>>();
 const aborts = new Map<string, AbortController>();
+const queueEpochs = new Map<string, number>();
+const stoppingBots = new Set<string>();
 
+const queueEpoch = (botId: string) => queueEpochs.get(botId) ?? 0;
+
+/** Queue a turn unless the Bot is in a destructive stop/clear/delete operation. */
 export function enqueue(botId: string, trigger: Trigger) {
+  if (stoppingBots.has(botId)) return;
+  const epoch = queueEpoch(botId);
   const prev = queues.get(botId) ?? Promise.resolve();
-  const next = prev.then(() => runTurn(botId, trigger)).catch((e) => console.error('[agent] turn failed', botId, e));
+  const next = prev.then(() => {
+    if (stoppingBots.has(botId) || queueEpoch(botId) !== epoch) return;
+    return runTurn(botId, trigger);
+  }).catch((e) => console.error('[agent] turn failed', botId, e));
   queues.set(botId, next);
   next.finally(() => { if (queues.get(botId) === next) queues.delete(botId); });
 }
 
+/** Cancel queued turns and abort the active model request, without waiting. */
 export function interrupt(botId: string) {
+  queueEpochs.set(botId, queueEpoch(botId) + 1);
   aborts.get(botId)?.abort();
 }
 
+/**
+ * Prevent new work, cancel queued work, abort the active turn, and wait for all
+ * already-started work to settle before conversation state or Bot records change.
+ */
+export async function stopBotAndWait(botId: string): Promise<void> {
+  stoppingBots.add(botId);
+  interrupt(botId);
+  try {
+    await (queues.get(botId) ?? Promise.resolve());
+  } catch { /* queue errors are already logged; destructive cleanup must still proceed */ }
+}
+
+/** Re-enable a Bot after a completed fresh-conversation operation. */
+export function resumeBot(botId: string) {
+  stoppingBots.delete(botId);
+}
+
+export const isBotStopping = (botId: string) => stoppingBots.has(botId);
+
 /** Run a job in the bot's serial queue, after any running turn (e.g. a manual compaction). */
 export function runInBotQueue<T>(botId: string, job: () => Promise<T>): Promise<T> {
+  if (stoppingBots.has(botId)) return Promise.reject(new Error('Bot is stopping'));
+  const epoch = queueEpoch(botId);
   const prev = queues.get(botId) ?? Promise.resolve();
-  const result = prev.then(job);
+  const result = prev.then(() => {
+    if (stoppingBots.has(botId) || queueEpoch(botId) !== epoch) throw new Error('Bot work cancelled before it started');
+    return job();
+  });
   const next = result.then(() => {}, () => {});
   queues.set(botId, next);
   next.finally(() => { if (queues.get(botId) === next) queues.delete(botId); });

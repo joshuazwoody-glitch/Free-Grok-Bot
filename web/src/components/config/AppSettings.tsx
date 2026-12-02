@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Toolkit } from '@shared/types';
 import { BotAvatarFor } from '../../avatar/BotAvatar';
@@ -90,7 +90,7 @@ function GeneralSection() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => { configApi.providerStatus().then(setStatus).catch((e) => setMessage((e as Error).message)); }, []);
-  const saveProviders = async (e: React.FormEvent) => {
+  const saveProviders = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setMessage(null);

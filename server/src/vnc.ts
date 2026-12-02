@@ -3,6 +3,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { db } from './db.js';
 import { env } from './env.js';
 import { userFromCookieHeader } from './lib/auth.js';
+import { isAllowedVncOrigin } from './lib/vnc-origin.js';
 import { vncAuthResponse } from './lib/des.js';
 import { orgo } from './orgo.js';
 import { screenFor } from './computer.js';
@@ -119,10 +120,6 @@ function msgLength(b: Buffer): number {
   }
 }
 
-const sameHost = (origin: string, host: string | undefined) => {
-  try { return !!host && new URL(origin).host === host; } catch { return false; }
-};
-
 export function attachVncRelay(server: Server) {
   const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });
 
@@ -130,9 +127,9 @@ export function attachVncRelay(server: Server) {
     const url = new URL(req.url ?? '/', 'http://x');
     const m = url.pathname.match(/^\/api\/bots\/([^/]+)\/screen$/);
     if (!m) return; // not ours
-    // Browsers always send Origin on WebSocket upgrades; refuse other sites riding the session cookie.
+    // Cookie-authenticated WebSockets must carry an explicit same-origin or configured trusted Origin.
     const origin = req.headers.origin;
-    if (origin && !env.trustedOrigins.includes(origin) && !sameHost(origin, req.headers.host)) {
+    if (!isAllowedVncOrigin(origin, req.headers.host, env.trustedOrigins)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;

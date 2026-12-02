@@ -40,7 +40,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
           <div className="card__sub">{name}</div>
         </div>
       </div>
-      {body.detail && <div className="card__body">{body.detail}</div>}
+      {body.detail && <div className="card__body approval-card__detail">{body.detail}</div>}
       {pending ? (
         <>
           <div className="card__actions">

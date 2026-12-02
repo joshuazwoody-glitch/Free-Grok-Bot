@@ -109,3 +109,30 @@ test('browser cleanup is scoped to one validated Bot profile and safely quoted',
   assert.equal(command.includes('bot-beta'), false);
   assert.throws(() => botBrowserCleanupCommand("bot-alpha'; touch /tmp/owned; echo '", true), /Invalid Bot ID/);
 });
+
+test('coalesces concurrent provisioning requests for the same Bot into one computer', async (t) => {
+  seed('user-same-bot', ['bot-same']);
+  const create = mockProvider(t, {
+    createComputer: async (name, key) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { id: 'pc-' + key, name, status: 'running' };
+    },
+  });
+  const ids = await Promise.all(Array.from({ length: 8 }, () => ensureBotComputer('user-same-bot', 'bot-same')));
+  assert.equal(new Set(ids).size, 1);
+  assert.equal(create.mock.callCount(), 1);
+});
+
+test('a failed provider create releases its capacity reservation for a later Bot', async (t) => {
+  seed('user-create-fail', ['bot-fails', 'bot-recovers']);
+  mockProvider(t, {
+    createComputer: async (name, key) => {
+      if (key.includes('bot-fails')) throw new Error('provider unavailable');
+      return { id: 'pc-' + key, name, status: 'running' };
+    },
+  });
+  await assert.rejects(ensureBotComputer('user-create-fail', 'bot-fails'), /provider unavailable/);
+  const recovered = await ensureBotComputer('user-create-fail', 'bot-recovers');
+  assert.ok(recovered);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bot_computers WHERE user_id=? AND orgo_id IS NOT NULL').get('user-create-fail').n, 1);
+});

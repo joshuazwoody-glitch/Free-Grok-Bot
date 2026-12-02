@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { requireUser, userFromCookieHeader } from './auth.js';
+
+process.env.XAI_API_KEY ??= 'test-xai-key';
+process.env.COMPOSIO_API_KEY ??= 'test-composio-key';
+process.env.ORGO_API_KEY ??= 'test-orgo-key';
+process.env.SESSION_SECRET ??= 'test-session-secret';
+process.env.DB_PATH = ':memory:';
+
+const { requireUser, userFromCookieHeader } = await import('./auth.js');
 
 test('authentication middleware rejects missing session cookies', async () => {
   const app = new Hono();

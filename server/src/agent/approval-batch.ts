@@ -30,3 +30,20 @@ export function approvalBatchSlugs(toolName: string, args: any): ApprovalBatchRe
 export function sameApprovalActions(expected: string[], actual: string[]): boolean {
   return expected.length === actual.length && expected.every((slug, index) => slug === actual[index]);
 }
+
+export function formatApprovalDetail(args: any, actions: { slug: string; decision: string }[]): string {
+  if (!Array.isArray(actions) || actions.length === 0) return 'No inspectable actions; this request will not be approved.';
+  const raw = args?.tools ?? args?.tool_calls ?? args?.actions;
+  const inputs = Array.isArray(raw) ? raw : [args];
+  const lines = actions.map((action, index) => {
+    const item = inputs[index] ?? {};
+    const input = item.arguments ?? item.args ?? item;
+    const fields = Object.entries(input ?? {})
+      .filter(([, value]) => value === null || ['string', 'number', 'boolean'].includes(typeof value))
+      .slice(0, 6)
+      .map(([key, value]) => `${key}: ${String(value).slice(0, 160)}`);
+    const requirement = action.decision === 'ask' ? 'REQUIRES APPROVAL' : 'read-only / already allowed';
+    return `${index + 1}. ${action.slug} — ${requirement}${fields.length ? `\n   ${fields.join('\n   ')}` : ''}`;
+  });
+  return `This approval covers exactly ${actions.length} action(s). Every action is listed below; the batch is approved or denied as one unit.\n\n${lines.join('\n\n')}`;
+}

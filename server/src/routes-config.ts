@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { db, now } from './db.js';
+import { env } from './env.js';
 import './db-config.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
@@ -205,9 +206,16 @@ configApi.post('/bots/:id/files/download', async (c) => {
 configApi.get('/computer/details', (c) => {
   const userId = c.get('user').id;
   const computers = db.prepare('SELECT bot_id, orgo_id, status, error, updated_at FROM bot_computers WHERE user_id=? ORDER BY updated_at DESC').all(userId) as any[];
+  const legacy = db.prepare('SELECT status, error FROM computers WHERE user_id=?').get(userId) as any;
   return c.json({
     computer: computerState(userId),
     computers: computers.map((item) => ({ botId: item.bot_id, orgoId: item.orgo_id, status: item.status, error: item.error, updatedAt: item.updated_at })),
+    capacity: {
+      maxBotComputers: env.orgoMaxBotComputers,
+      allocatedBotComputers: computers.filter((item) => !!item.orgo_id).length,
+      note: 'This is an application safety cap, not a price quote or a guarantee of Orgo workspace capacity. Check your Orgo plan and billing before increasing it.',
+    },
+    legacySharedComputer: legacy ? { status: legacy.status, preserved: true } : null,
     hibernation: { idleMinutes: idleConfig.idleMin, viewers: viewerCountForUser(userId), dryRun: idleConfig.dryRun },
   });
 });

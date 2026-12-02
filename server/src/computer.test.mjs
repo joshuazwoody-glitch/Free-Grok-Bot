@@ -104,8 +104,8 @@ test('successful provider deletion removes only the selected Bot computer record
 
 test('browser cleanup is scoped to one validated Bot profile and safely quoted', () => {
   const command = botBrowserCleanupCommand('bot-alpha', true);
-  assert.match(command, /profile\\[s\\]\\/bot-alpha/);
-  assert.match(command, /\\/root\\/teammates\\/profiles\\/bot-alpha\\/Singleton\\*/);
+  assert.ok(command.includes('profile[s]/bot-alpha'));
+  assert.ok(command.includes('/root/teammates/profiles/bot-alpha/Singleton*'));
   assert.equal(command.includes('bot-beta'), false);
   assert.throws(() => botBrowserCleanupCommand("bot-alpha'; touch /tmp/owned; echo '", true), /Invalid Bot ID/);
 });

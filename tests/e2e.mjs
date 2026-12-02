@@ -45,7 +45,7 @@ await step('authenticated system diagnostics', async () => {
   if (typeof data.ok !== 'boolean' || !data.runtime?.nodeVersion) throw new Error('missing runtime diagnostics');
   if (!Number.isInteger(data.hardware?.cpuCores) || data.hardware.cpuCores < 1) throw new Error('missing CPU diagnostics');
   if (typeof data.hardware?.totalMemoryBytes !== 'number' || typeof data.hardware?.freeMemoryBytes !== 'number') throw new Error('missing memory diagnostics');
-  if (typeof data.database?.ok !== 'boolean') throw new Error('missing database status');
+  if (data.database?.ok !== true || data.ok !== true) throw new Error('database diagnostics reported unhealthy');
   if (JSON.stringify(data).includes('XAI_API_KEY') || JSON.stringify(data).includes('COMPOSIO_API_KEY')) throw new Error('diagnostics leaked secret variable names');
   await shot('00-system-diagnostics');
 });

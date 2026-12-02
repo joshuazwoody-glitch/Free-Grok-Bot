@@ -165,8 +165,8 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
     const fwd = mode === 'watch' ? filter.feed(Buffer.from(data)) : Buffer.from(data);
     if (fwd.length && upstream?.readyState === WebSocket.OPEN) upstream.send(fwd);
   });
-  client.on('close', () => { viewerClosed(userId); fromClient.close(new Error('client closed')); try { upstream?.close(); } catch { /* */ } });
-  viewerOpened(userId); // keeps the computer awake while someone is watching (see idle.ts)
+  client.on('close', () => { viewerClosed(userId, botId); fromClient.close(new Error('client closed')); try { upstream?.close(); } catch { /* */ } });
+  viewerOpened(userId, botId); // keeps this Bot's isolated computer awake while someone is watching
 
   try {
     const { computerId, screenId } = await screenFor(userId, botId);

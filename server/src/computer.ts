@@ -28,8 +28,9 @@ export async function terminateBotBrowser(userId: string, botId: string, clearSi
   const state = botComputerState(userId, botId);
   if (!state?.orgoId || state.status !== 'running') return;
   const profile = `${BOX_ROOT}/profiles/${botId}`;
-  const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}\\/Singleton*` : '';
+  const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}/Singleton*` : '';
   const command = [
+    'set -e',
     `pkill -f -- ${shellQuote(chromeProfilePattern(botId))} >/dev/null 2>&1 || true`,
     cleanupLocks,
     'echo __BOT_BROWSER_CLEANUP_COMPLETE__',

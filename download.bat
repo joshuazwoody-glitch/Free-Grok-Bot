@@ -19,7 +19,7 @@ echo Node.js %NODE_MAJOR% is installed, but version 22.22.3 or newer is required
 where winget >nul 2>nul
 if errorlevel 1 (
   echo Windows Package Manager (winget) was not found.
-  echo Install Node.js 22 or newer from https://nodejs.org/en/download
+  echo Install Node.js 22.22.3 or newer from https://nodejs.org/en/download
   echo Then close this window, open a new one, and run download.bat again.
   start "" "https://nodejs.org/en/download"
   pause

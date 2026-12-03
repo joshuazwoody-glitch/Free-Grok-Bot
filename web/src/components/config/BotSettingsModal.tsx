@@ -93,6 +93,7 @@ function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(bot));
   const [picker, setPicker] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [note, setNote] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
   useEffect(() => { setDraft(draftOf(bot)); }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -102,6 +103,23 @@ function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const nameOk = draft.name.trim().length > 0;
   const put = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const flash = (text: string, tone: 'ok' | 'error' = 'ok') => { setNote({ text, tone }); setTimeout(() => setNote(null), 2400); };
+
+  const exportBackup = async () => {
+    setExporting(true);
+    try {
+      const blob = await configApi.exportBot(bot.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${bot.name.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').slice(0, 48) || 'bot'}-backup.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      flash('Bot backup exported');
+    } catch (e) { flash((e as Error).message, 'error'); }
+    finally { setExporting(false); }
+  };
 
   const save = async () => {
     if (!dirty || !nameOk) return;
@@ -185,6 +203,13 @@ function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
               <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => configApi.makePrimary(bot.id).then(() => flash(`${bot.name} is now your primary Bot`)).catch((e) => flash(e.message, 'error'))}>Make primary</button>
             </div>
           )}
+          <div className="cfg-row">
+            <div className="cfg-row__text">
+              <div className="cfg-row__title">Export Bot backup</div>
+              <div className="cfg-row__sub">Download this Bot’s conversations, memories, skills, routines and tasks as JSON. Secrets are excluded.</div>
+            </div>
+            <button type="button" className="cfg-btn cfg-btn--secondary" disabled={exporting} onClick={() => void exportBackup()}>{exporting ? 'Exporting…' : 'Export backup'}</button>
+          </div>
         </div>
       </section>
 

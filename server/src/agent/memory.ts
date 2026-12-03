@@ -178,7 +178,7 @@ async function compactWithSummary(old: any[], botId: string): Promise<any[]> {
     temperature: 0.2,
   });
   const content = res.choices[0]?.message?.content;
-  const text = (typeof content === 'string' ? content : Array.isArray(content) ? content.map((part: any) => part?.text ?? '').join(' ') : '').trim();
+  const text = String(content ?? '').trim();
   if (!text) throw new Error('summary was empty');
   // Earlier xAI compaction items can't be read back as text, so carry them over unchanged.
   const carried = old.filter((it) => it?.type === 'compaction');
@@ -311,18 +311,21 @@ export async function consolidateBot(botId: string, opts: { upTo?: number } = {}
   if (transcript.length > 24_000) transcript = transcript.slice(-24_000);
 
   const existing = (db.prepare('SELECT text FROM memories WHERE bot_id=? ORDER BY created_at DESC LIMIT 200').all(botId) as any[]).map((m) => m.text as string);
-  const res: any = await xai.responses.create({
-    model: env.xaiModel,
-    input: [
-      { role: 'system', content: CONSOLIDATE_PROMPT },
+  const provider = getModelProvider(bot.user_id);
+  if (!provider.apiKey && provider.provider !== 'ollama') throw new Error(`No API key configured for ${provider.provider} memory consolidation`);
+  const client = new OpenAI({ apiKey: provider.apiKey || 'ollama', baseURL: provider.baseURL, timeout: 120_000 });
+  const res = await client.chat.completions.create({
+    model: provider.model,
+    messages: [
+      { role: 'system', content: `${CONSOLIDATE_PROMPT}\nReturn ONLY valid JSON in this exact shape: {"memories":[{"text":"..."}]}.` },
       { role: 'user', content: `EXISTING MEMORIES:\n${existing.length ? existing.map((t) => `- ${t}`).join('\n') : '(none)'}\n\nRECENT CONVERSATION:\n${transcript}` },
     ],
-    text: { format: { type: 'json_schema', name: 'memories', schema: SCHEMA, strict: true } },
-    reasoning: { effort: 'low' },
-    store: false,
-  } as any);
+    response_format: { type: 'json_object' },
+    max_tokens: 1800,
+    temperature: 0.1,
+  });
   let proposed: string[] = [];
-  try { proposed = (JSON.parse(String(res.output_text ?? '{}')).memories ?? []).map((m: any) => String(m.text ?? '').trim()).filter(Boolean); } catch { /* bad json → nothing */ }
+  try { proposed = (JSON.parse(String(res.choices[0]?.message?.content ?? '{}')).memories ?? []).map((m: any) => String(m.text ?? '').trim()).filter(Boolean); } catch { /* bad json → nothing */ }
 
   const added: string[] = [];
   let skipped = 0;

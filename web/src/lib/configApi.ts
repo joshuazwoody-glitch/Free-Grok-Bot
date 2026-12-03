@@ -31,6 +31,8 @@ export interface ModelProviderSettings { provider: ModelProviderId; model: strin
 
 export interface UpdateCheck { currentCommit: string; latestCommit: string; updateAvailable: boolean; branch: string; releaseNotes: string; checkedAt: string }
 
+export interface UpdateCheck { currentCommit: string; latestCommit: string; updateAvailable: boolean; branch: string; releaseNotes: string; checkedAt: string }
+
 export interface RuntimeDiagnostics {
   checkedAt: number;
   checks: { name: string; status: 'ok' | 'warning' | 'error'; detail: string }[];
@@ -51,6 +53,8 @@ export type BotPatch = Partial<Pick<Bot, 'name' | 'label' | 'description' | 'ins
 export const configApi = {
   settings: (botId: string) => req<BotSettingsBundle>('GET', `/bots/${botId}/settings`),
   diagnostics: () => req<RuntimeDiagnostics>('GET', '/diagnostics'),
+  checkUpdates: () => req<UpdateCheck>('GET', '/updates/check'),
+  installUpdate: (commit: string) => req<{ ok: true; restarting?: boolean; upToDate?: boolean; latestCommit?: string }>('POST', '/updates/install', { commit }),
   modelProvider: () => req<ModelProviderSettings>('GET', '/model-provider'),
   saveModelProvider: (body: { provider: ModelProviderId; model: string; apiKey?: string; clearKey?: boolean; accountId?: string }) => req<ModelProviderSettings>('PUT', '/model-provider', body),
   testModelProvider: () => req<{ ok: true; provider: ModelProviderId; model: string; reply: string }>('POST', '/model-provider/test'),

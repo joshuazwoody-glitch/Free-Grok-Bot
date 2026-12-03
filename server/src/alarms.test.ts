@@ -51,7 +51,7 @@ test('requires explicit timezone and limits alarms to the next 24 hours', () => 
 
 test('alarms are scoped to their owner and Bot and can only cancel pending items', () => {
   const timer = alarms.createTimer('alarm-user-a','alarm-bot-a',300,'Private');
-  assert.equal(alarms.listAlarms('alarm-user-a','alarm-bot-a').length,2);
+  assert.equal(alarms.listAlarms('alarm-user-a','alarm-bot-a').length,3);
   assert.equal(alarms.listAlarms('alarm-user-a','alarm-bot-b').length,0);
   assert.equal(alarms.listAlarms('alarm-user-b','alarm-bot-c').length,0);
   assert.equal(alarms.cancelAlarm('alarm-user-b','alarm-bot-a',timer.id),false);

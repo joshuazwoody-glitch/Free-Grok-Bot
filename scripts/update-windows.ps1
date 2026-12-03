@@ -87,6 +87,7 @@ try {
   Write-Host 'Update completed successfully.'
 } catch {
   Write-Warning $_
+  try { & (Join-Path $ProjectRoot 'scripts/stop-windows.ps1') } catch { Write-Warning "Could not stop the failed update process: $_" }
   if ($sourceChanged -and (Test-Path $backup)) {
     Write-Warning 'Restoring the previous application code...'
     try { Invoke-Robocopy -Source $backup -Destination $ProjectRoot -Purge } catch { Write-Warning "Code restore failed: $_" }

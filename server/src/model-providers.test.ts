@@ -58,7 +58,7 @@ test('fallback keys are masked, tenant-scoped, and included only while enabled a
 });
 
 test('provider settings reject unsupported providers and missing cloud keys', () => {
-  assert.throws(() => providers.saveModelProvider(userId, 'ollama' as any, 'qwen3:4b', undefined, false, ''));
+  assert.throws(() => providers.saveModelProvider(userId, 'not-a-provider' as any, 'some-model', 'some-secret'));
   assert.throws(() => providers.saveModelProvider(userId, 'gemini', 'gemini-2.5-flash', ''));
 });
 

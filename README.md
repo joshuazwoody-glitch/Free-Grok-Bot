@@ -348,3 +348,25 @@ The project was written from scratch. It contains no code, assets, prompts, or o
 This software is educational and experimental. It is provided "as is", without warranty of any kind, under the terms of the [MIT license](LICENSE).
 
 You are responsible for your own API keys and any costs they incur, for complying with the terms of service of every third-party provider you connect (including xAI, Orgo, Composio, and the apps you link) and with applicable law, and for supervising Bots that act on real accounts, devices, or data.
+
+
+## External architecture reference: SuperBot
+
+Reference reviewed: https://github.com/davidondrej/superbot (MIT; review performed 2026-12-03).
+
+Adopt the useful patterns, not a wholesale repository merge:
+
+- Harness adapter boundary: keep provider/agent execution behind small adapters so the Bot/task/computer layers do not depend on one model vendor.
+- Per-Bot memory: durable Bot-specific memory and work log, with explicit shared-vs-private scope.
+- Bot-to-Bot delegation: hand off a task to another Bot through the shared task queue and return a traceable result.
+- Routines: scheduled jobs with per-Bot ownership, run history, pause/disable controls, and safe restart behavior.
+- Streaming events: consistent text/status/tool/approval/error events for the UI.
+- Restart safety: queued work survives restart; interrupted actions are marked interrupted and are not blindly replayed.
+
+Do NOT import SuperBot's shared-workspace computer design. This project retains the P0 requirement that every Bot has its own isolated computer, filesystem, browser profile, processes, and viewer session, with race-free allocation and tenant ownership checks.
+
+Do NOT copy its current harness execution policy as-is: its backend documentation says permission prompts are disabled and approvals are not yet built. This project must preserve approval gates for consequential actions and test isolation/security boundaries.
+
+SuperBot's documented harnesses (Claude Code, Codex, Pi) require those CLIs to be installed and authenticated; that is not a zero-key local default. Free-Grok-Bot's baseline remains local Ollama with optional hosted providers, subject to local hardware/model availability.
+
+Implementation order: (1) define a provider/harness adapter contract around the existing agent loop; (2) add durable per-Bot memory/delegation/routines where absent; (3) normalize streaming events; (4) add tests for restart recovery and per-Bot isolation. Reuse only compatible MIT-licensed components after reviewing their exact source files and dependencies.

@@ -20,7 +20,7 @@ $backup = Join-Path $updateRoot "backup-$stamp"
 $oldModules = Join-Path $updateRoot "node_modules-$stamp"
 $moduleMoved = $false
 $sourceChanged = $false
-$excludeDirs = @('.git','node_modules','data','.venv-whisper','.cache','logs','backups','updates')
+$excludeDirs = @('.git','node_modules','data','.venv-whisper','.cache','.runtime','logs','backups','updates','local-models','vms','computers','browser-profiles','files')
 $excludeFiles = @('.env')
 function Invoke-Robocopy([string]$Source,[string]$Destination,[switch]$Purge) {
   $copyArgs = @($Source,$Destination,'/E','/R:2','/W:1','/NFL','/NDL','/NP')
@@ -61,12 +61,12 @@ try {
   }
   Write-Host 'Installing the new application files...'
   $sourceChanged = $true
-  Invoke-Robocopy -Source $source.FullName -Destination $ProjectRoot
+  Invoke-Robocopy -Source $source.FullName -Destination $ProjectRoot -Purge
 
   Write-Host 'Installing dependencies...'
   Push-Location $ProjectRoot
   try {
-    & npx --yes npm@11 ci
+    & npx --yes npm@11 ci --ignore-scripts
     if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed (exit $LASTEXITCODE)." }
     Write-Host 'Building the updated app...'
     & npm run build
@@ -75,7 +75,42 @@ try {
 
   Write-Host 'Update installed. Starting Local Grokbot again...'
   & (Join-Path $ProjectRoot 'scripts/start-windows.ps1') -NoBrowser
-  if ($LASTEXITCODE -ne 0) { throw 'The updated server did not restart successfully.' }
+  if ($LASTEXITCODE -ne 0) { throw 'The updated server launcher failed.' }
+  $port = 8787
+  $envFile = Join-Path $ProjectRoot '.env'
+  if (Test-Path $envFile) {
+    $portLine = Select-String -Path $envFile -Pattern '^\s*PORT\s*=\s*(\d+)\s*(?:#.*)? the installed commit only after the launcher has confirmed HTTP readiness.
+  $stateDir = Split-Path -Parent $StatePath
+  New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+  @{ commit=$LatestCommit; updatedAt=(Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content -Encoding utf8 $StatePath
+  if ($moduleMoved -and (Test-Path $oldModules)) { Remove-Item -LiteralPath $oldModules -Recurse -Force; $moduleMoved = $false }
+  Write-Host 'Update completed successfully.'
+} catch {
+  Write-Warning $_
+  if ($sourceChanged -and (Test-Path $backup)) {
+    Write-Warning 'Restoring the previous application code...'
+    try { Invoke-Robocopy -Source $backup -Destination $ProjectRoot -Purge } catch { Write-Warning "Code restore failed: $_" }
+  }
+  if ($moduleMoved -and (Test-Path $oldModules)) {
+    if (Test-Path (Join-Path $ProjectRoot 'node_modules')) { Remove-Item -LiteralPath (Join-Path $ProjectRoot 'node_modules') -Recurse -Force }
+    Move-Item -LiteralPath $oldModules -Destination (Join-Path $ProjectRoot 'node_modules')
+  }
+  try { & (Join-Path $ProjectRoot 'scripts/start-windows.ps1') -NoOpen } catch { Write-Warning "Could not restart previous version: $_" }
+  throw
+} finally {
+  Stop-Transcript | Out-Null
+}
+ | Select-Object -Last 1
+    if ($portLine -and [int]$portLine.Matches[0].Groups[1].Value -ge 1 -and [int]$portLine.Matches[0].Groups[1].Value -le 65535) { $port = [int]$portLine.Matches[0].Groups[1].Value }
+  }
+  $healthy = $false
+  for ($i=0; $i -lt 30; $i++) {
+    try {
+      $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 2
+      if ($health.ok -eq $true) { $healthy = $true; break }
+    } catch { Start-Sleep -Seconds 1 }
+  }
+  if (-not $healthy) { throw 'The updated server did not pass its health check. The previous version will be restored.' }
   # Record the installed commit only after the launcher has confirmed HTTP readiness.
   $stateDir = Split-Path -Parent $StatePath
   New-Item -ItemType Directory -Force -Path $stateDir | Out-Null

@@ -373,7 +373,7 @@ async function callModel(ctx: ToolCtx, tools: any[], signal: AbortSignal): Promi
         if (e?.status === 400 && tools.length > functionSchemas().length + 2) {
           console.warn('[agent] 400 with composio tools, retrying without:', e?.message);
           body.tools = [...functionSchemas()];
-          stream = await llm.responses.create(body, { signal });
+          stream = await xai.responses.create(body, { signal });
         } else throw e;
       }
 
@@ -556,6 +556,19 @@ function responsesInputToChat(input: any[]): any[] {
 }
 
 // ---------- misc ----------
+
+/** Merge both incremental and cumulative tool-name streaming formats safely. */
+function mergeStreamedToolName(current: string, incoming: string): string {
+  if (!incoming) return current;
+  if (!current) return incoming;
+  if (incoming === current || current.endsWith(incoming) || current.startsWith(incoming)) return current.length >= incoming.length ? current : incoming;
+  if (incoming.startsWith(current)) return incoming;
+  const maxOverlap = Math.min(current.length, incoming.length);
+  for (let overlap = maxOverlap; overlap > 0; overlap--) {
+    if (current.endsWith(incoming.slice(0, overlap))) return current + incoming.slice(overlap);
+  }
+  return current + incoming;
+}
 
 function safeParse(s: string) {
   try { return JSON.parse(s); } catch { return undefined; }

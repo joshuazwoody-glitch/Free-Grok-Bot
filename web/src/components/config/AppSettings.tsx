@@ -148,6 +148,7 @@ function GeneralSection() {
           <div className="cfg-field__hint">Special-purpose APIs such as Voyage embeddings, Jina Reader/reranking, and AssemblyAI transcription are separate from chat-model fallback. Cohere chat is supported here; those specialist workflows need their own feature adapters.</div>
         </div>
       </section>
+      <UpdatesSection />
       <section className="cfg-section">
         <div className="cfg-section__label">Theme</div>
         <div className="theme-tiles" role="radiogroup" aria-label="Theme">
@@ -175,6 +176,111 @@ function GeneralSection() {
         </div>
       </section>
     </>
+  );
+}
+
+function UpdatesSection() {
+  const [checking, setChecking] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [installedVersion, setInstalledVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    const pendingVersion = sessionStorage.getItem('free-grok-bot-update-target');
+    void configApi.checkUpdates().then((status) => {
+      const installed = status.currentCommit.slice(0, 7);
+      const latest = status.latestCommit.slice(0, 7);
+      setInstalledVersion(installed);
+      setLatestVersion(latest);
+      if (pendingVersion) {
+        if (status.currentCommit === pendingVersion) {
+          setUpdateNote(`Update successful · v${installed} is now installed.`);
+          setUpdateError(null);
+        } else {
+          setUpdateError(`Update could not be confirmed. Installed v${installed}; expected v${pendingVersion.slice(0, 7)}.`);
+        }
+        sessionStorage.removeItem('free-grok-bot-update-target');
+      }
+    }).catch((e) => {
+      if (pendingVersion) setUpdateError(`Could not verify the update: ${(e as Error).message}`);
+    });
+  }, []);
+
+  const checkAndInstall = async () => {
+    setChecking(true); setUpdateError(null); setUpdateNote('Checking GitHub for the latest version…');
+    try {
+      const latest = await configApi.checkUpdates();
+      setInstalledVersion(latest.currentCommit.slice(0, 7));
+      setLatestVersion(latest.latestCommit.slice(0, 7));
+      if (!latest.updateAvailable) {
+        setUpdateNote('You’re up to date. No update is needed.');
+        setChecking(false);
+        return;
+      }
+      setChecking(false);
+      setInstalling(true);
+      setUpdateNote(`Found an update (${latest.latestCommit.slice(0, 7)}). Installing it now. Your conversations, Bots, settings, and local files will be kept. The app will briefly restart.`);
+      sessionStorage.setItem('free-grok-bot-update-target', latest.latestCommit);
+      const result = await configApi.installUpdate(latest.latestCommit);
+      if (result.upToDate) {
+        sessionStorage.removeItem('free-grok-bot-update-target');
+        setUpdateNote('GitHub already has the latest version installed. You’re up to date.');
+        setInstalling(false);
+        return;
+      }
+      setUpdateNote('Update started. Free-Grok-Bot is restarting and will reload automatically.');
+      const reloadWhenReady = async () => {
+        try {
+          const response = await fetch('/api/health', { cache: 'no-store' });
+          if (response.ok) { window.location.reload(); return; }
+        } catch { /* server is restarting */ }
+        window.setTimeout(reloadWhenReady, 2500);
+      };
+      window.setTimeout(reloadWhenReady, 8000);
+    } catch (e) {
+      sessionStorage.removeItem('free-grok-bot-update-target');
+      setUpdateError((e as Error).message);
+      setUpdateNote(null);
+      setChecking(false);
+      setInstalling(false);
+    }
+  };
+
+  return (
+    <section className="cfg-section">
+      <div className="cfg-section__label">App updates</div>
+      <div className="cfg-card">
+        <div className="cfg-row">
+          <div className="cfg-row__text">
+            <div className="cfg-row__title">Keep Free-Grok-Bot up to date</div>
+            <div className="cfg-row__sub">One click checks GitHub and installs the latest version automatically.</div>
+          </div>
+          <button type="button" className="cfg-btn cfg-btn--primary" disabled={checking || installing} onClick={() => void checkAndInstall()}>
+            {checking ? 'Checking GitHub…' : installing ? 'Installing update…' : 'Check for updates'}
+          </button>
+        </div>
+        <div className="cfg-field__hint">Current version: {installedVersion ? `v${installedVersion}` : 'Checking…'}</div>
+        {latestVersion && <div className="cfg-field__hint">Latest GitHub version: v{latestVersion}</div>}
+        {updateNote && <div className="cfg-field__hint" role="status">{updateNote}</div>}
+        {updateError && <div className="cfg-error cfg-error--inset" role="alert">{updateError}</div>}
+        <div className="cfg-field__hint">The updater waits for active Bot tasks to finish, backs up application code, preserves your .env, conversations, Bots, settings and local data files, then rebuilds and restarts the app. If installation fails, it attempts to restore the previous code. No separate ZIP download or manual restart is needed.</div>
+      </div>
+    </section>
+  );
+}
+// ---------------------------------------------------------------------------
+
+function ThemeTile({ value, label, current, onPick }: { value: Theme; label: string; current: Theme; onPick: (t: Theme) => void }) {
+  return (
+    <button type="button" role="radio" aria-checked={current === value} className={`theme-tile${current === value ? ' is-active' : ''}`} onClick={() => onPick(value)}>
+      <span className={`theme-tile__art is-${value}`} aria-hidden>
+        <span className="theme-tile__side" />
+        <span className="theme-tile__pane"><i /><i /><b /></span>
+      </span>
+      <span className="theme-tile__label">{label}</span>
+    </button>
   );
 }
 

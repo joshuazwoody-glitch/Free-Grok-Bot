@@ -50,6 +50,15 @@ export type BotPatch = Partial<Pick<Bot, 'name' | 'label' | 'description' | 'ins
 
 export const configApi = {
   settings: (botId: string) => req<BotSettingsBundle>('GET', `/bots/${botId}/settings`),
+  exportBot: async (botId: string): Promise<Blob> => {
+    const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/export`, { credentials: 'include', cache: 'no-store' });
+    if (!response.ok) {
+      let message = response.statusText;
+      try { message = ((await response.json()) as { error?: string }).error ?? message; } catch { /* non-JSON response */ }
+      throw new ApiError(response.status, message);
+    }
+    return response.blob();
+  },
   diagnostics: () => req<RuntimeDiagnostics>('GET', '/diagnostics'),
   checkUpdates: () => req<UpdateCheck>('GET', '/updates/check'),
   installUpdate: (commit: string) => req<{ ok: true; restarting?: boolean; upToDate?: boolean; latestCommit?: string }>('POST', '/updates/install', { commit }),

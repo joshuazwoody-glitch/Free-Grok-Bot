@@ -204,7 +204,8 @@ function UpdatesSection() {
         sessionStorage.removeItem('free-grok-bot-update-target');
       }
     }).catch((e) => {
-      if (pendingVersion) setUpdateError(`Could not verify the update: ${(e as Error).message}`);
+      setUpdateError(`Could not check for updates: ${(e as Error).message}`);
+      setInstalledVersion('Unavailable');
     });
   }, []);
 

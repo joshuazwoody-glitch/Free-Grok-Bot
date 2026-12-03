@@ -18,3 +18,6 @@ tests/out/
 
 # Windows portable launcher runtime state and logs
 .runtime/
+
+# Optional local offline dictation environment
+.venv-whisper/

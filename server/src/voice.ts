@@ -31,7 +31,7 @@ async function transcribeLocally(file: File, language: string): Promise<string> 
   await access(python);
   const dir = await mkdtemp(join(tmpdir(), 'free-grok-bot-stt-'));
   const extension = file.name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'audio';
-  const input = join(dir, \`dictation.\${extension}\`);
+  const input = join(dir, `dictation.${extension}`);
   try {
     await writeFile(input, Buffer.from(await file.arrayBuffer()));
     const lang = language === 'auto' ? 'auto' : language.split('-')[0].toLowerCase();
@@ -359,7 +359,7 @@ voiceApi.post('/tool', async (c) => {
       const q = String(a.query ?? '').trim();
       if (!q) return c.json({ output: 'Error: query is empty.' });
       const scope = ['this_chat', 'earlier', 'everything'].includes(a.scope) ? a.scope : 'this_chat';
-      const like = `%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
+      const like = `%${q.replace(/[%_]/g, (m) => `\${m}`)}%`;
       const rows = (scope === 'everything'
         ? db.prepare("SELECT r.*, b.name bot_name FROM rows r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND r.kind IN ('message','event') AND r.body LIKE ? ESCAPE '\\' ORDER BY r.created_at DESC LIMIT 40").all(user.id, like)
         : scope === 'earlier'
@@ -495,7 +495,7 @@ voiceApi.post('/stt', async (c) => {
   out.append('model', STT_MODEL);
   if (language !== 'auto' && /^[a-z]{2}$/.test(language)) out.append('language', language);
   out.append('file', file, file.name || 'dictation.webm');
-  const r = await fetch(\`\${XAI}/stt\`, { method: 'POST', headers: { Authorization: \`Bearer \${provider.apiKey}\` }, body: out, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+  const r = await fetch(`${XAI}/stt`, { method: 'POST', headers: { Authorization: `Bearer ${provider.apiKey}` }, body: out, signal: AbortSignal.timeout(60_000) }).catch(() => null);
   if (!r?.ok) {
     console.warn('[voice] stt failed', r?.status, (await r?.text().catch(() => ''))?.slice(0, 200));
     return c.json({ error: 'Transcription failed' }, 502);

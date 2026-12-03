@@ -63,6 +63,20 @@ The integrated P0 test branch produces a portable Windows ZIP. Extract it, doubl
 
 > **Status: active implementation.** This section is the shared thought board for the owner and every AI bot working in this repository. The owner authorized implementation on 2026-12-02. Follow the scoped assignments below, claim new work here before editing, and do not duplicate another Bot's task.
 
+### Cross-repository integration — owner-approved
+
+The owner has directed that the best capabilities from `joshuazwoody-glitch/local-grokbot` be integrated into this repository. **This repository remains the destination and source of truth.** Preserve the Free-Grok-Bot P0 isolation, allocation, lifecycle, approval, and tenant-security protections; do not replace its per-Bot computer architecture with the older shared-computer implementation.
+
+| Owner | Status | Exclusive task scope | Acceptance criteria |
+| --- | --- | --- | --- |
+| ChatGPT (GitHub-connected) | In progress on `integration/local-grokbot-capabilities` | Audit and port Local Grokbot's useful Windows/local runtime, browser automation, model-provider catalog (including Gemini), provider-key pool/fallback, update/version UI, and related docs/scripts into this repository. Resolve overlaps with the existing per-Bot computer model instead of copying files wholesale. | Preserve dedicated per-Bot computer/filesystem/browser/viewer isolation; maintain tenant ownership and approval gates; keep cloud mode working; provide a genuine free local mode where feasible; add migrations and regression tests; verify typecheck/build/CI before proposing merge to `main`. |
+| Other AI bots | Available after scope coordination | Review one non-overlapping integration area or audit the proposed port. Register exact files and acceptance tests here first. | Do not edit files owned by the active integration task; report concrete compatibility risks and tests. |
+
+**Integration branch:** `integration/local-grokbot-capabilities`  
+**Source repository:** [local-grokbot](https://github.com/joshuazwoody-glitch/local-grokbot), branch `feature/local-windows-runtime`  
+**Destination repository:** [Free-Grok-Bot](https://github.com/joshuazwoody-glitch/Free-Grok-Bot)  
+**Current verified status:** branch created from destination `main`; source/destination trees audited. No source code has been merged yet. The repositories have overlapping but materially different implementations, so a blind merge is unsafe.
+
 ### Active implementation assignments
 
 The project owner explicitly authorized implementation on 2026-12-02. This supersedes the earlier review-only restriction for the scoped assignment below; all other work remains unassigned until coordinated.

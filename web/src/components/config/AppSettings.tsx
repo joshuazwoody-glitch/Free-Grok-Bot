@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Toolkit } from '@shared/types';
 import { BotAvatarFor } from '../../avatar/BotAvatar';
-import { configApi, type ComputerDetails } from '../../lib/configApi';
+import { configApi, type ComputerDetails, type ModelProviderId } from '../../lib/configApi';
 import { useConfigUI, type AppSection, type Theme } from '../../configStore';
 import { useStore } from '../../store';
 import { computerStatusText } from '../DetailsPanel';
@@ -82,9 +82,72 @@ function ThemeTile({ value, label, current, onPick }: { value: Theme; label: str
 function GeneralSection() {
   const theme = useConfigUI((s) => s.theme);
   const setTheme = useConfigUI((s) => s.setTheme);
+  const [providerSettings, setProviderSettings] = useState<Awaited<ReturnType<typeof configApi.modelProvider>> | null>(null);
+  const [provider, setProvider] = useState<ModelProviderId>('ollama');
+  const [fallbackProvider, setFallbackProvider] = useState<ModelProviderId>('gemini');
+  const [fallbackModel, setFallbackModel] = useState('gemini-2.5-flash');
+  const [fallbackKey, setFallbackKey] = useState('');
+  const [fallbackAccountId, setFallbackAccountId] = useState('');
+  const [primaryAccountId, setPrimaryAccountId] = useState('');
+  const [testingKeyId, setTestingKeyId] = useState<string | null>(null);
+  const [fallbackBusy, setFallbackBusy] = useState(false);
+  const [providerModel, setProviderModel] = useState('qwen3:4b');
+  const [providerKey, setProviderKey] = useState('');
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [providerNote, setProviderNote] = useState<string | null>(null);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<Awaited<ReturnType<typeof configApi.diagnostics>> | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [diagnosticError, setDiagnosticError] = useState<string | null>(null);
+  const check = useCallback(async () => {
+    setChecking(true); setDiagnosticError(null);
+    try { setDiagnostics(await configApi.diagnostics()); }
+    catch (e) { setDiagnosticError((e as Error).message); }
+    finally { setChecking(false); }
+  }, []);
+  useEffect(() => { configApi.modelProvider().then((v) => { setProviderSettings(v); setProvider(v.provider); setProviderModel(v.model); }).catch((e) => setProviderError((e as Error).message)); }, []);
+  useEffect(() => { void check(); }, [check]);
   return (
     <>
       <PageHead title="General" />
+      <section className="cfg-section">
+        <div className="cfg-section__label">AI model provider</div>
+        <div className="cfg-field__hint">Switch between your local model and cloud models. Cloud providers use their own API key; your key is stored encrypted on this server.</div>
+        <div className="cfg-card">
+          <label className="cfg-field"><span className="cfg-field__label">Provider</span>
+            <select className="text-input" value={provider} onChange={(e) => { const next = e.target.value as typeof provider; setProvider(next); const found = providerSettings?.providers.find((p) => p.id === next); if (found) setProviderModel(found.defaultModel); setProviderNote(null); }}>
+              {providerSettings?.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>
+          <label className="cfg-field"><span className="cfg-field__label">Model name</span><input className="text-input" value={providerModel} onChange={(e) => setProviderModel(e.target.value)} placeholder="Model identifier" /></label>
+          {provider === 'cloudflare' && <label className="cfg-field"><span className="cfg-field__label">Cloudflare Account ID</span><input className="text-input" value={primaryAccountId} onChange={(e) => setPrimaryAccountId(e.target.value)} placeholder="32-character account ID" /></label>}
+          {provider !== 'ollama' && <label className="cfg-field"><span className="cfg-field__label">API key {providerSettings?.keyConfigured ? '(saved — leave blank to keep)' : ''}</span><input className="text-input" type="password" autoComplete="new-password" value={providerKey} onChange={(e) => setProviderKey(e.target.value)} placeholder={providerSettings?.keyConfigured ? '••••••••••••••••' : 'Paste provider API key'} /></label>}
+          <div className="cfg-editor__actions">
+            <button type="button" className="cfg-btn cfg-btn--primary" disabled={providerBusy || !providerModel.trim()} onClick={async () => { setProviderBusy(true); setProviderError(null); setProviderNote(null); try { const v = await configApi.saveModelProvider({ provider, model: providerModel, apiKey: providerKey || undefined, accountId: primaryAccountId || undefined }); setProviderSettings(v); setProviderKey(''); setProviderNote('Saved. New conversations will use this provider.'); } catch (e) { setProviderError((e as Error).message); } finally { setProviderBusy(false); } }}>{providerBusy ? 'Saving…' : 'Save provider'}</button>
+            <button type="button" className="cfg-btn cfg-btn--secondary" disabled={providerBusy || (provider !== 'ollama' && !providerKey && !(providerSettings?.provider === provider && providerSettings.keyConfigured))} onClick={async () => { setProviderBusy(true); setProviderError(null); setProviderNote(null); try { const v = await configApi.saveModelProvider({ provider, model: providerModel, apiKey: providerKey || undefined, accountId: primaryAccountId || undefined }); setProviderSettings(v); setProviderKey(''); const test = await configApi.testModelProvider(); setProviderNote(`Connection successful · ${test.model}`); } catch (e) { setProviderError((e as Error).message); } finally { setProviderBusy(false); } }}>Save & test</button>
+          </div>
+          {providerNote && <div className="cfg-chip">{providerNote}</div>}{providerError && <div className="cfg-error">{providerError}</div>}
+          <div className="cfg-field__hint">Switching providers affects new model requests. Cloud API usage may cost money. Fallback uses your saved provider pool when configured.</div>
+        </div>
+      </section>
+      <section className="cfg-section">
+        <div className="cfg-section__label">Automatic fallback provider pool</div>
+        <div className="cfg-field__hint">Add multiple provider accounts. If a model hits a temporary error, rate limit, or quota response, Grokbot can try the next enabled key. You can save multiple keys from the same provider, too. Each provider still has its own limits; some keys can incur charges.</div>
+        <div className="cfg-card">
+          <div className="cfg-field__hint">Free tiers are capped and can change. Automatic fallback reduces dependence on one provider, but cannot prevent every outage or quota exhaustion. Ask a parent or guardian before connecting any account that may bill usage. Set spending limits with the provider where available; Grokbot cannot see or enforce every provider’s billing quota.</div>
+          <label className="cfg-field"><span className="cfg-field__label">Provider</span>
+            <select className="text-input" value={fallbackProvider} onChange={(e) => { const id=e.target.value as ModelProviderId; setFallbackProvider(id); setFallbackModel(providerSettings?.providers.find(p=>p.id===id)?.defaultModel ?? ''); }}>
+              {providerSettings?.providers.filter(p=>p.id!=='ollama').map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>
+          <label className="cfg-field"><span className="cfg-field__label">Model identifier</span><input className="text-input" value={fallbackModel} onChange={e=>setFallbackModel(e.target.value)} /></label>
+          {fallbackProvider === 'cloudflare' && <label className="cfg-field"><span className="cfg-field__label">Cloudflare Account ID</span><input className="text-input" value={fallbackAccountId} onChange={e=>setFallbackAccountId(e.target.value)} placeholder="32-character account ID" /></label>}
+          <label className="cfg-field"><span className="cfg-field__label">API key</span><input className="text-input" type="password" autoComplete="new-password" value={fallbackKey} onChange={e=>setFallbackKey(e.target.value)} placeholder="Stored encrypted; never shown again" /></label>
+          <div className="cfg-editor__actions"><button type="button" className="cfg-btn cfg-btn--primary" disabled={fallbackBusy || fallbackKey.trim().length<8 || !fallbackModel.trim()} onClick={async()=>{setFallbackBusy(true);setProviderError(null);try{const v=await configApi.addModelProviderKey({provider:fallbackProvider,model:fallbackModel,apiKey:fallbackKey,accountId:fallbackAccountId || undefined});setProviderSettings(p=>p?{...p,savedKeys:v.savedKeys}:p);setFallbackKey('');setFallbackAccountId('');setProviderNote('Fallback key saved.');}catch(e){setProviderError((e as Error).message);}finally{setFallbackBusy(false);}}}>{fallbackBusy?'Adding…':'Add fallback key'}</button></div>
+          {providerSettings?.savedKeys?.length ? providerSettings.savedKeys.map(k=><div className="cfg-row" key={k.id}><div className="cfg-row__text"><div className="cfg-row__title">{providerSettings.providers.find(p=>p.id===k.provider)?.label ?? k.provider} · {k.model}</div><div className="cfg-row__sub">{k.maskedKey} · {k.enabled ? 'Enabled' : 'Disabled'} · {k.cooldownUntil && k.cooldownUntil>Date.now() ? `Cooling down until ${new Date(k.cooldownUntil).toLocaleTimeString()}` : k.failures ? `${k.failures} recent failure(s)` : 'Ready'}</div></div><button type="button" className="cfg-btn cfg-btn--secondary" disabled={testingKeyId!==null} onClick={async()=>{setTestingKeyId(k.id);setProviderError(null);try{const v=await configApi.testModelProviderKey(k.id);setProviderNote(`Connection successful · ${v.provider} · ${v.model}`);setProviderSettings(await configApi.modelProvider());}catch(e){setProviderError((e as Error).message);setProviderSettings(await configApi.modelProvider().catch(()=>providerSettings));}finally{setTestingKeyId(null);}}}>{testingKeyId===k.id?'Testing…':'Test'}</button><button type="button" className="cfg-btn cfg-btn--secondary" onClick={async()=>{try{const v=await configApi.setModelProviderKeyEnabled(k.id,!k.enabled);setProviderSettings(p=>p?{...p,savedKeys:v.savedKeys}:p);}catch(e){setProviderError((e as Error).message);}}}>{k.enabled?'Disable':'Enable'}</button><button type="button" className="cfg-btn cfg-btn--secondary" onClick={async()=>{try{await configApi.deleteModelProviderKey(k.id);setProviderSettings(p=>p?{...p,savedKeys:p.savedKeys.filter(x=>x.id!==k.id)}:p);}catch(e){setProviderError((e as Error).message);}}}>Remove</button></div>) : <div className="cfg-empty cfg-empty--flat">No additional fallback keys saved yet.</div>}
+          <div className="cfg-field__hint">Special-purpose APIs such as Voyage embeddings, Jina Reader/reranking, and AssemblyAI transcription are separate from chat-model fallback. Cohere chat is supported here; those specialist workflows need their own feature adapters.</div>
+        </div>
+      </section>
       <section className="cfg-section">
         <div className="cfg-section__label">Theme</div>
         <div className="theme-tiles" role="radiogroup" aria-label="Theme">
@@ -93,6 +156,23 @@ function GeneralSection() {
           <ThemeTile value="dark" label="Dark" current={theme} onPick={setTheme} />
         </div>
         <div className="cfg-field__hint">System follows your device’s light or dark setting.</div>
+      </section>
+      <section className="cfg-section">
+        <div className="cfg-row">
+          <div className="cfg-section__label">Runtime diagnostics</div>
+          <button type="button" className="cfg-btn cfg-btn--secondary" disabled={checking} onClick={() => void check()}>{checking ? 'Checking…' : 'Run checks'}</button>
+        </div>
+        <div className="cfg-card">
+          {!diagnostics && !diagnosticError ? <div className="cfg-empty cfg-empty--flat">Checking local services…</div> : null}
+          {diagnosticError && <div className="cfg-error cfg-error--inset">{diagnosticError}</div>}
+          {diagnostics?.checks.map((item) => (
+            <div key={item.name} className="cfg-row">
+              <div className="cfg-row__text"><div className="cfg-row__title">{item.name}</div><div className="cfg-row__sub">{item.detail}</div></div>
+              <span className="cfg-chip">{item.status === 'ok' ? 'Ready' : item.status === 'warning' ? 'Optional' : 'Needs attention'}</span>
+            </div>
+          ))}
+          {diagnostics && <div className="cfg-field__hint">Last checked {new Date(diagnostics.checkedAt).toLocaleTimeString()} · These checks do not send your chat content anywhere.</div>}
+        </div>
       </section>
     </>
   );

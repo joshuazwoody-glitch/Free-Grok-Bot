@@ -147,6 +147,28 @@ configApi.get('/bots/:id/settings', (c) => {
   });
 });
 
+
+
+// ---------- portable Bot backup ----------
+configApi.get('/bots/:id/export', (c) => {
+  const b = ownBot(c.get('user').id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  const rows = db.prepare('SELECT generation, seq, kind, body, created_at FROM rows WHERE bot_id=? ORDER BY generation ASC, seq ASC').all(b.id) as any[];
+  const payload = {
+    format: 'free-grok-bot-backup', version: 1, exportedAt: new Date().toISOString(),
+    bot: { id: b.id, name: b.name, label: b.label, description: b.description, instructions: b.instructions, avatarShape: b.avatar_shape, avatarColor: b.avatar_color, mode: b.mode, effort: b.effort, isPrimary: Boolean(b.is_primary), pinned: Boolean(b.pinned) },
+    conversations: rows.map((r) => ({ generation: r.generation, sequence: r.seq, kind: r.kind, body: JSON.parse(r.body), createdAt: r.created_at })),
+    memories: db.prepare('SELECT text, created_at AS createdAt FROM memories WHERE bot_id=? ORDER BY created_at ASC').all(b.id),
+    skills: db.prepare('SELECT name, description, body, created_at AS createdAt, updated_at AS updatedAt FROM skills WHERE bot_id=? ORDER BY created_at ASC').all(b.id),
+    routines: db.prepare('SELECT name, prompt, schedule, timezone, enabled, created_at AS createdAt FROM routines WHERE bot_id=? ORDER BY created_at ASC').all(b.id),
+    tasks: db.prepare('SELECT title, state, note, created_at AS createdAt, updated_at AS updatedAt FROM tasks WHERE bot_id=? ORDER BY created_at ASC').all(b.id),
+  };
+  const filename = `${String(b.name).replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').slice(0, 48) || 'bot'}-backup.json`;
+  c.header('Content-Disposition', `attachment; filename="${filename}"`);
+  c.header('Cache-Control', 'no-store');
+  return c.json(payload);
+});
+
 // ---------- skills ----------
 
 function cleanSkill(p: any, partial = false): { name?: string; description?: string; body?: string } | string {

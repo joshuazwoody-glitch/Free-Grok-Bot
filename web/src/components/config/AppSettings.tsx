@@ -273,17 +273,6 @@ function UpdatesSection() {
 }
 // ---------------------------------------------------------------------------
 
-function ThemeTile({ value, label, current, onPick }: { value: Theme; label: string; current: Theme; onPick: (t: Theme) => void }) {
-  return (
-    <button type="button" role="radio" aria-checked={current === value} className={`theme-tile${current === value ? ' is-active' : ''}`} onClick={() => onPick(value)}>
-      <span className={`theme-tile__art is-${value}`} aria-hidden>
-        <span className="theme-tile__side" />
-        <span className="theme-tile__pane"><i /><i /><b /></span>
-      </span>
-      <span className="theme-tile__label">{label}</span>
-    </button>
-  );
-}
 
 // ---------------------------------------------------------------------------
 

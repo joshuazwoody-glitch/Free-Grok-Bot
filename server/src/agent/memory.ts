@@ -5,6 +5,7 @@ import { appEnv, env } from '../env.js';
 import { newId } from '../lib/ids.js';
 import { hub } from '../lib/hub.js';
 import { getBotRow, getLive } from '../store.js';
+import { getModelProvider } from '../model-providers.js';
 
 /**
  * Memory over time:
@@ -13,7 +14,6 @@ import { getBotRow, getLive } from '../store.js';
  *  (c) a bounded, relevance-ranked memory section for the system prompt.
  */
 
-const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 300_000 });
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 
@@ -152,28 +152,38 @@ export function renderTranscript(items: any[], maxChars = 200_000): string {
   return out;
 }
 
-async function compactWithXai(old: any[]): Promise<any[]> {
+async function compactWithXai(old: any[], apiKey: string): Promise<any[]> {
+  const xai = new OpenAI({ apiKey, baseURL: 'https://api.x.ai/v1', timeout: 300_000 });
   const res: any = await xai.post('/responses/compact', { body: { model: env.xaiModel, input: old } });
   const out = (res?.output ?? []) as any[];
   if (!out.length || !out.some((o) => o?.type === 'compaction' || o?.encrypted_content || o?.role)) throw new Error('compact returned no items');
   return out;
 }
 
-async function compactWithSummary(old: any[]): Promise<any[]> {
+async function compactWithSummary(old: any[], botId: string): Promise<any[]> {
+  const bot = getBotRow(botId);
+  if (!bot) throw new Error('Bot not found for memory compaction');
+  const provider = getModelProvider(bot.user_id);
+  if (!provider.apiKey && provider.provider !== 'ollama') throw new Error(\`No API key configured for \${provider.provider} memory summaries\`);
+  const client = new OpenAI({
+    apiKey: provider.apiKey || 'ollama',
+    baseURL: provider.baseURL,
+    timeout: 300_000,
+  });
   const transcript = renderTranscript(old);
-  const res: any = await xai.responses.create({
-    model: env.xaiModel,
-    input: [{ role: 'system', content: SUMMARY_PROMPT }, { role: 'user', content: transcript }],
-    store: false,
-    reasoning: { effort: 'low' },
-  } as any);
-  const text = String(res.output_text ?? '').trim();
+  const res = await client.chat.completions.create({
+    model: provider.model,
+    messages: [{ role: 'system', content: SUMMARY_PROMPT }, { role: 'user', content: transcript }],
+    max_tokens: 1800,
+    temperature: 0.2,
+  });
+  const content = res.choices[0]?.message?.content;
+  const text = (typeof content === 'string' ? content : Array.isArray(content) ? content.map((part: any) => part?.text ?? '').join(' ') : '').trim();
   if (!text) throw new Error('summary was empty');
   // Earlier xAI compaction items can't be read back as text, so carry them over unchanged.
   const carried = old.filter((it) => it?.type === 'compaction');
-  return [...carried, { role: 'user', content: `[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]\n${text}` }];
+  return [...carried, { role: 'user', content: \`[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]\\n\${text}\` }];
 }
-
 const compactCooldown = new Map<string, number>();
 
 /**
@@ -201,16 +211,21 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
 
   const bot = getBotRow(botId);
   const t0 = Date.now();
-  let method = 'xai-compact';
+  let method = 'summary';
   let replaced: any[];
   try {
-    if (memoryConfig.compactMethod === 'summary') throw new Error('xAI compaction disabled by TEAMMATES_COMPACT_METHOD=summary');
-    replaced = await compactWithXai(old);
+    const provider = getModelProvider(bot.user_id);
+    if (memoryConfig.compactMethod !== 'summary' && provider.provider === 'xai' && provider.apiKey) {
+      replaced = await compactWithXai(old, provider.apiKey);
+      method = 'xai-compact';
+    } else {
+      replaced = await compactWithSummary(old, botId);
+    }
   } catch (e: any) {
-    console.warn(`[memory] compact via /responses/compact failed for ${botId}: ${e?.message ?? e}; falling back to a summary`);
+    console.warn(`[memory] provider compaction failed for ${botId}: ${e?.message ?? e}; falling back to a summary`);
     method = 'summary';
     try {
-      replaced = await compactWithSummary(old);
+      replaced = await compactWithSummary(old, botId);
     } catch (e2: any) {
       console.error(`[memory] summary fallback failed for ${botId}: ${e2?.message ?? e2}`);
       compactCooldown.set(botId, now() + 10 * 60_000);

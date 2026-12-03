@@ -393,21 +393,22 @@ voiceApi.post('/tool', async (c) => {
   }
 });
 
-const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: XAI, timeout: 45_000 });
-
-async function summarizeCall(botName: string, transcript: { role: string; text: string }[], tasks: string[]): Promise<string | null> {
+async function summarizeCall(userId: string, botName: string, transcript: { role: string; text: string }[], tasks: string[]): Promise<string | null> {
   if (!transcript.length && !tasks.length) return null;
+  const provider = getModelProvider(userId);
+  if (!provider.apiKey && provider.provider !== 'ollama') return null;
+  const client = new OpenAI({ apiKey: provider.apiKey || 'ollama', baseURL: provider.baseURL, timeout: 45_000 });
   const lines = transcript.map((t) => `${t.role === 'user' ? 'User' : botName}: ${t.text}`).join('\n').slice(-12_000);
-  const res: any = await xai.responses.create({
-    model: env.xaiModel,
-    reasoning: { effort: 'low' },
-    store: false,
-    input: [
+  const res = await client.chat.completions.create({
+    model: provider.model,
+    messages: [
       { role: 'system', content: `Summarise this voice call between the user and ${botName} in one short sentence (max 25 words), past tense, third person ("Talked about…", "Asked ${botName} to…"). No preamble.` },
       { role: 'user', content: `${lines || '(no transcript)'}${tasks.length ? `\n\nWork handed off during the call:\n${tasks.map((t) => `- ${t}`).join('\n')}` : ''}` },
     ],
-  } as any);
-  const text = String(res.output_text ?? '').trim();
+    max_tokens: 100,
+    temperature: 0.2,
+  });
+  const text = String(res.choices[0]?.message?.content ?? '').trim();
   return text ? clip(text.replace(/\s+/g, ' '), 240) : null;
 }
 
@@ -431,7 +432,7 @@ voiceApi.post('/end', async (c) => {
   emitBot(bot.id);
 
   // Summarise in the background and rewrite the row.
-  summarizeCall(bot.name, lines, call.tasks)
+  summarizeCall(user.id, bot.name, lines, call.tasks)
     .then((summary) => { if (summary) updateRow(bot.id, row.seq, callEvent(`${base}. ${summary}`, { ...record, summary }), row.generation); })
     .catch((e) => console.warn('[voice] call summary failed:', e?.message));
   return c.json({ ok: true, seq: row.seq });

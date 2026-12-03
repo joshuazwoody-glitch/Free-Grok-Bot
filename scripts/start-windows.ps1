@@ -32,51 +32,35 @@ if (Test-Path $pidFile) {
   Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
 }
 
-# Recover gracefully when an earlier launch (or another terminal) already owns the app port.
+# Recover gracefully if a previous launch already owns the app port.
 $listener = Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($listener) {
   $ownerPid = [int]$listener.OwningProcess
   $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerPid" -ErrorAction SilentlyContinue
-  if ($owner -and $owner.ExecutablePath -match '[\\/]node\.exe
-$proc = Start-Process -FilePath $node -ArgumentList @('--env-file=.env', 'server/dist/index.js') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-Start-Sleep -Seconds 2
-$running = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
-if (-not $running) {
-  if (Test-Path $stderr) {
-    Write-Host '--- Server error log ---'
-    Get-Content -Path $stderr -Tail 80
+  $isNode = $false
+  $isApp = $false
+  if ($owner) {
+    $isNode = ([IO.Path]::GetFileName([string]$owner.ExecutablePath) -ieq 'node.exe')
+    $isApp = ([string]$owner.CommandLine).Contains('server/dist/index.js') -or ([string]$owner.CommandLine).Contains('server\dist\index.js')
   }
-  if (Test-Path $stdout) {
-    Write-Host '--- Server output log ---'
-    Get-Content -Path $stdout -Tail 80
-  }
-  throw "Server exited during startup. Logs are shown above and saved in .runtime."
-}
-$metadata = [ordered]@{ pid = $proc.Id; startTimeTicks = $running.StartTime.ToUniversalTime().Ticks }
-$metadata | ConvertTo-Json | Set-Content -Path $pidFile -Encoding UTF8
-Write-Host "Free Grok Bot started (PID $($proc.Id))."
-Write-Host "Open http://localhost:8787 in your browser."
-if (-not $NoBrowser) { Start-Process 'http://localhost:8787' }
- -and $owner.CommandLine -match 'server[\\/]dist[\\/]index\.js') {
+  if ($isNode -and $isApp) {
     try {
       $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8787/api/health' -TimeoutSec 3
       if ($health.ok -eq $true) {
         $running = Get-Process -Id $ownerPid -ErrorAction Stop
-        @{ pid = $ownerPid; startTimeTicks = $running.StartTime.ToUniversalTime().Ticks } |
-          ConvertTo-Json | Set-Content -Path $pidFile -Encoding UTF8
+        @{ pid = $ownerPid; startTimeTicks = $running.StartTime.ToUniversalTime().Ticks } | ConvertTo-Json | Set-Content -Path $pidFile -Encoding UTF8
         Write-Host "Free Grok Bot is already running and healthy on port 8787 (PID $ownerPid)."
         if (-not $NoBrowser) { Start-Process 'http://localhost:8787' }
         exit 0
       }
     } catch {
-      Write-Warning "A Free Grok Bot process owns port 8787 (PID $ownerPid), but its health check did not pass."
-      Write-Warning "Check .runtime\server.log and .runtime\server-error.log before stopping it."
+      Write-Warning "Free Grok Bot owns port 8787 (PID $ownerPid), but its health check failed."
       throw
     }
   }
-  throw "Port 8787 is already in use by PID $ownerPid ($($owner.Name)). Close the other application or stop the other Free Grok Bot instance, then run start.bat again. No process was stopped automatically."
+  $ownerName = if ($owner) { $owner.Name } else { 'unknown process' }
+  throw "Port 8787 is already in use by PID $ownerPid ($ownerName). Close the other application or stop the other Free Grok Bot instance, then run start.bat again. No process was stopped automatically."
 }
-
 $node = (Get-Command node.exe -ErrorAction Stop).Source
 $proc = Start-Process -FilePath $node -ArgumentList @('--env-file=.env', 'server/dist/index.js') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
 Start-Sleep -Seconds 2

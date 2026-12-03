@@ -31,8 +31,6 @@ export interface ModelProviderSettings { provider: ModelProviderId; model: strin
 
 export interface UpdateCheck { currentCommit: string; latestCommit: string; updateAvailable: boolean; branch: string; releaseNotes: string; checkedAt: string }
 
-export interface UpdateCheck { currentCommit: string; latestCommit: string; updateAvailable: boolean; branch: string; releaseNotes: string; checkedAt: string }
-
 export interface RuntimeDiagnostics {
   checkedAt: number;
   checks: { name: string; status: 'ok' | 'warning' | 'error'; detail: string }[];

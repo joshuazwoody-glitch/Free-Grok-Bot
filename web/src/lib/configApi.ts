@@ -26,6 +26,18 @@ export interface BotSettingsBundle {
 
 export interface LibraryListing { status: 'ok' | 'asleep' | 'error'; path: string; files: LibraryFile[]; error?: string }
 
+export type ModelProviderId = 'ollama' | 'xai' | 'gemini' | 'openrouter' | 'deepseek' | 'openai' | 'groq' | 'cerebras' | 'together' | 'fireworks' | 'mistral' | 'perplexity' | 'deepinfra' | 'novita' | 'siliconflow' | 'hyperbolic' | 'sambanova' | 'nvidia' | 'cloudflare' | 'zai' | 'requesty' | 'github' | 'cohere' | 'moonshot' | 'qwen';
+export interface ModelProviderSettings { provider: ModelProviderId; model: string; keyConfigured: boolean; providers: { id: ModelProviderId; label: string; defaultModel: string }[]; savedKeys: { id: string; provider: ModelProviderId; model: string; maskedKey: string; enabled: boolean; cooldownUntil: number | null; failures: number }[] }
+
+export interface UpdateCheck { currentCommit: string; latestCommit: string; updateAvailable: boolean; branch: string; releaseNotes: string; checkedAt: string }
+
+export interface RuntimeDiagnostics {
+  checkedAt: number;
+  checks: { name: string; status: 'ok' | 'warning' | 'error'; detail: string }[];
+}
+
+
+
 export interface ComputerDetails {
   computer: ComputerState;
   computers: { botId: string; orgoId: string | null; status: ComputerState['status']; error: string | null; updatedAt: number }[];
@@ -38,6 +50,25 @@ export type BotPatch = Partial<Pick<Bot, 'name' | 'label' | 'description' | 'ins
 
 export const configApi = {
   settings: (botId: string) => req<BotSettingsBundle>('GET', `/bots/${botId}/settings`),
+  exportBot: async (botId: string): Promise<Blob> => {
+    const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/export`, { credentials: 'include', cache: 'no-store' });
+    if (!response.ok) {
+      let message = response.statusText;
+      try { message = ((await response.json()) as { error?: string }).error ?? message; } catch { /* non-JSON response */ }
+      throw new ApiError(response.status, message);
+    }
+    return response.blob();
+  },
+  diagnostics: () => req<RuntimeDiagnostics>('GET', '/diagnostics'),
+  checkUpdates: () => req<UpdateCheck>('GET', '/updates/check'),
+  installUpdate: (commit: string) => req<{ ok: true; restarting?: boolean; upToDate?: boolean; latestCommit?: string }>('POST', '/updates/install', { commit }),
+  modelProvider: () => req<ModelProviderSettings>('GET', '/model-provider'),
+  saveModelProvider: (body: { provider: ModelProviderId; model: string; apiKey?: string; clearKey?: boolean; accountId?: string }) => req<ModelProviderSettings>('PUT', '/model-provider', body),
+  testModelProvider: () => req<{ ok: true; provider: ModelProviderId; model: string; reply: string }>('POST', '/model-provider/test'),
+  addModelProviderKey: (body: { provider: ModelProviderId; model: string; apiKey: string; accountId?: string }) => req<{ key: unknown; savedKeys: ModelProviderSettings['savedKeys'] }>('POST', '/model-provider/keys', body),
+  testModelProviderKey: (id: string) => req<{ ok: true; provider: ModelProviderId; model: string; reply: string }>('POST', `/model-provider/keys/${id}/test`),
+  setModelProviderKeyEnabled: (id: string, enabled: boolean) => req<{ ok: true; savedKeys: ModelProviderSettings['savedKeys'] }>('PATCH', `/model-provider/keys/${id}`, { enabled }),
+  deleteModelProviderKey: (id: string) => req<{ ok: true }>('DELETE', `/model-provider/keys/${id}`),
   updateBot: (botId: string, p: BotPatch) => req<{ bot: Bot }>('PATCH', `/bots/${botId}`, p),
   deleteBot: (botId: string) => req<{ ok: true }>('DELETE', `/bots/${botId}`),
   makePrimary: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/primary`),

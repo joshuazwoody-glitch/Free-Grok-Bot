@@ -4,6 +4,11 @@
 // tools, records call start/end rows, and proxies TTS (voice preview) and STT (composer dictation).
 import { Hono } from 'hono';
 import OpenAI from 'openai';
+import { execFile } from 'node:child_process';
+import { mkdtemp, writeFile, rm, access } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db, now } from './db.js';
 import { env } from './env.js';
 import { newId } from './lib/ids.js';
@@ -12,9 +17,43 @@ import type { AuthVars } from './lib/auth.js';
 import { appendRow, emitBot, getBotRow, getLive, listRoutines, listTasks, updateRow } from './store.js';
 import { enqueue } from './agent/loop.js';
 import { computerState } from './computer.js';
+import { getModelProvider } from './model-providers.js';
 import type { ActivityKind, EventBody, MessageBody, RowBody, VoiceCallRecord, VoiceOption } from './types.js';
 
 export const voiceApi = new Hono<AuthVars>();
+
+async function transcribeLocally(file: File, language: string): Promise<string> {
+  const rootPython = process.platform === 'win32'
+    ? '../../.venv-whisper/Scripts/python.exe'
+    : '../../.venv-whisper/bin/python';
+  const python = fileURLToPath(new URL(rootPython, import.meta.url));
+  const script = fileURLToPath(new URL('../../scripts/local-whisper.py', import.meta.url));
+  await access(python);
+  const dir = await mkdtemp(join(tmpdir(), 'free-grok-bot-stt-'));
+  const extension = file.name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'audio';
+  const input = join(dir, `dictation.${extension}`);
+  try {
+    await writeFile(input, Buffer.from(await file.arrayBuffer()));
+    const lang = language === 'auto' ? 'auto' : language.split('-')[0].toLowerCase();
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(python, [script, input, lang], {
+        timeout: 300_000,
+        maxBuffer: 1_000_000,
+        windowsHide: true,
+        env: { ...process.env, WHISPER_MODEL: process.env.WHISPER_MODEL || 'base' },
+      }, (error, output, stderr) => {
+        if (error) reject(new Error(stderr || error.message));
+        else resolve(output);
+      });
+    });
+    const result = JSON.parse(stdout.trim().split(/\r?\n/).at(-1) || '{}') as { text?: string; error?: string };
+    if (result.error) throw new Error(result.error);
+    return String(result.text ?? '').trim();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 
 const XAI = 'https://api.x.ai/v1';
 const VOICE_MODEL = process.env.XAI_VOICE_MODEL ?? 'grok-voice-latest';
@@ -320,7 +359,7 @@ voiceApi.post('/tool', async (c) => {
       const q = String(a.query ?? '').trim();
       if (!q) return c.json({ output: 'Error: query is empty.' });
       const scope = ['this_chat', 'earlier', 'everything'].includes(a.scope) ? a.scope : 'this_chat';
-      const like = `%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
+      const like = `%${q.replace(/[%_]/g, (m) => `\${m}`)}%`;
       const rows = (scope === 'everything'
         ? db.prepare("SELECT r.*, b.name bot_name FROM rows r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND r.kind IN ('message','event') AND r.body LIKE ? ESCAPE '\\' ORDER BY r.created_at DESC LIMIT 40").all(user.id, like)
         : scope === 'earlier'
@@ -354,21 +393,22 @@ voiceApi.post('/tool', async (c) => {
   }
 });
 
-const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: XAI, timeout: 45_000 });
-
-async function summarizeCall(botName: string, transcript: { role: string; text: string }[], tasks: string[]): Promise<string | null> {
+async function summarizeCall(userId: string, botName: string, transcript: { role: string; text: string }[], tasks: string[]): Promise<string | null> {
   if (!transcript.length && !tasks.length) return null;
+  const provider = getModelProvider(userId);
+  if (!provider.apiKey && provider.provider !== 'ollama') return null;
+  const client = new OpenAI({ apiKey: provider.apiKey || 'ollama', baseURL: provider.baseURL, timeout: 45_000 });
   const lines = transcript.map((t) => `${t.role === 'user' ? 'User' : botName}: ${t.text}`).join('\n').slice(-12_000);
-  const res: any = await xai.responses.create({
-    model: env.xaiModel,
-    reasoning: { effort: 'low' },
-    store: false,
-    input: [
+  const res = await client.chat.completions.create({
+    model: provider.model,
+    messages: [
       { role: 'system', content: `Summarise this voice call between the user and ${botName} in one short sentence (max 25 words), past tense, third person ("Talked about…", "Asked ${botName} to…"). No preamble.` },
       { role: 'user', content: `${lines || '(no transcript)'}${tasks.length ? `\n\nWork handed off during the call:\n${tasks.map((t) => `- ${t}`).join('\n')}` : ''}` },
     ],
-  } as any);
-  const text = String(res.output_text ?? '').trim();
+    max_tokens: 100,
+    temperature: 0.2,
+  });
+  const text = String(res.choices[0]?.message?.content ?? '').trim();
   return text ? clip(text.replace(/\s+/g, ' '), 240) : null;
 }
 
@@ -392,7 +432,7 @@ voiceApi.post('/end', async (c) => {
   emitBot(bot.id);
 
   // Summarise in the background and rewrite the row.
-  summarizeCall(bot.name, lines, call.tasks)
+  summarizeCall(user.id, bot.name, lines, call.tasks)
     .then((summary) => { if (summary) updateRow(bot.id, row.seq, callEvent(`${base}. ${summary}`, { ...record, summary }), row.generation); })
     .catch((e) => console.warn('[voice] call summary failed:', e?.message));
   return c.json({ ok: true, seq: row.seq });
@@ -436,18 +476,27 @@ voiceApi.post('/preview', async (c) => {
 });
 
 voiceApi.post('/stt', async (c) => {
-  if (!env.xaiKey) return c.json({ error: 'Voice transcription requires an optional XAI_API_KEY.' }, 503);
   const form = await c.req.formData().catch(() => null);
   const file = form?.get('file');
   if (!file || typeof file === 'string') return c.json({ error: 'file required' }, 400);
   if (file.size > 25 * 1024 * 1024) return c.json({ error: 'recording too long' }, 413);
   if (file.size < 200) return c.json({ text: '' });
+  const language = String(form?.get('language') ?? 'auto');
+  const provider = getModelProvider(c.get('user').id);
+  if (provider.provider !== 'xai' || !provider.apiKey) {
+    try {
+      const text = await transcribeLocally(file, language);
+      return c.json({ text });
+    } catch (error: any) {
+      console.warn('[voice] local transcription failed:', error?.message ?? error);
+      return c.json({ error: 'Offline dictation is not installed. Run scripts/setup-whisper.ps1 from the app folder, then retry.' }, 503);
+    }
+  }
   const out = new FormData();
   out.append('model', STT_MODEL);
-  const lang = String(form?.get('language') ?? '');
-  if (lang && lang !== 'auto' && /^[a-z]{2}$/.test(lang)) out.append('language', lang);
-  out.append('file', file, file.name || 'dictation.webm'); // must be last
-  const r = await fetch(`${XAI}/stt`, { method: 'POST', headers: xaiHeaders(), body: out, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+  if (language !== 'auto' && /^[a-z]{2}$/.test(language)) out.append('language', language);
+  out.append('file', file, file.name || 'dictation.webm');
+  const r = await fetch(`${XAI}/stt`, { method: 'POST', headers: { Authorization: `Bearer ${provider.apiKey}` }, body: out, signal: AbortSignal.timeout(60_000) }).catch(() => null);
   if (!r?.ok) {
     console.warn('[voice] stt failed', r?.status, (await r?.text().catch(() => ''))?.slice(0, 200));
     return c.json({ error: 'Transcription failed' }, 502);

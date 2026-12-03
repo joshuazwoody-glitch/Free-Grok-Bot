@@ -16,6 +16,10 @@ const NATIVE_TOOLS_WITHOUT_APPROVAL = new Set([
   'request_app_connection',
   'create_task',
   'update_task',
+  'create_alarm',
+  'create_timer',
+  'list_alarms',
+  'cancel_alarm',
 ]);
 
 export type NativeToolDefaultMode = 'always_allow' | 'needs_approval';

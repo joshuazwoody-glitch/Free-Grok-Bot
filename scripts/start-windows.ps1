@@ -37,7 +37,15 @@ $proc = Start-Process -FilePath $node -ArgumentList @('--env-file=.env', 'server
 Start-Sleep -Seconds 2
 $running = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
 if (-not $running) {
-  throw "Server exited during startup. Check .runtime/server-error.log and .runtime/server.log."
+  if (Test-Path $stderr) {
+    Write-Host '--- Server error log ---'
+    Get-Content -Path $stderr -Tail 80
+  }
+  if (Test-Path $stdout) {
+    Write-Host '--- Server output log ---'
+    Get-Content -Path $stdout -Tail 80
+  }
+  throw "Server exited during startup. Logs are shown above and saved in .runtime."
 }
 $metadata = [ordered]@{ pid = $proc.Id; startTimeTicks = $running.StartTime.ToUniversalTime().Ticks }
 $metadata | ConvertTo-Json | Set-Content -Path $pidFile -Encoding UTF8

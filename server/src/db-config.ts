@@ -39,3 +39,28 @@ CREATE TABLE IF NOT EXISTS compactions (
 `);
 
 export const configSchemaReady = true;
+
+
+// Encrypted per-user model provider settings and optional fallback-key pool.
+db.exec(`CREATE TABLE IF NOT EXISTS model_provider_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  api_key_enc TEXT NOT NULL DEFAULT '',
+  base_url TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS model_provider_keys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  api_key_enc TEXT NOT NULL,
+  base_url TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  priority INTEGER NOT NULL DEFAULT 100,
+  failures INTEGER NOT NULL DEFAULT 0,
+  cooldown_until INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_model_provider_keys_user ON model_provider_keys(user_id, enabled, priority, created_at);`);

@@ -164,7 +164,7 @@ async function compactWithSummary(old: any[], botId: string): Promise<any[]> {
   const bot = getBotRow(botId);
   if (!bot) throw new Error('Bot not found for memory compaction');
   const provider = getModelProvider(bot.user_id);
-  if (!provider.apiKey && provider.provider !== 'ollama') throw new Error(\`No API key configured for \${provider.provider} memory summaries\`);
+  if (!provider.apiKey && provider.provider !== 'ollama') throw new Error(`No API key configured for ${provider.provider} memory summaries`);
   const client = new OpenAI({
     apiKey: provider.apiKey || 'ollama',
     baseURL: provider.baseURL,
@@ -182,7 +182,7 @@ async function compactWithSummary(old: any[], botId: string): Promise<any[]> {
   if (!text) throw new Error('summary was empty');
   // Earlier xAI compaction items can't be read back as text, so carry them over unchanged.
   const carried = old.filter((it) => it?.type === 'compaction');
-  return [...carried, { role: 'user', content: \`[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]\\n\${text}\` }];
+  return [...carried, { role: 'user', content: `[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]\n${text}` }];
 }
 const compactCooldown = new Map<string, number>();
 

@@ -22,6 +22,7 @@ $moduleMoved = $false
 $sourceChanged = $false
 $excludeDirs = @('.git','node_modules','data','.venv-whisper','.cache','.runtime','logs','backups','updates','local-models','vms','computers','browser-profiles','files')
 $excludeFiles = @('.env')
+
 function Invoke-Robocopy([string]$Source,[string]$Destination,[switch]$Purge) {
   $copyArgs = @($Source,$Destination,'/E','/R:2','/W:1','/NFL','/NDL','/NP')
   if ($Purge) { $copyArgs += '/PURGE' }
@@ -32,6 +33,7 @@ function Invoke-Robocopy([string]$Source,[string]$Destination,[switch]$Purge) {
   & robocopy.exe @copyArgs | Out-Null
   if ($LASTEXITCODE -gt 7) { throw "File copy failed (robocopy exit $LASTEXITCODE)." }
 }
+
 try {
   Write-Host 'Waiting for the Free-Grok-Bot server to close safely...'
   for ($i=0; $i -lt 90; $i++) {
@@ -46,7 +48,7 @@ try {
   New-Item -ItemType Directory -Force -Path $work,$extract,$backup | Out-Null
   $archiveUrl = "https://github.com/joshuazwoody-glitch/Free-Grok-Bot/archive/$LatestCommit.zip"
   Write-Host "Downloading GitHub commit $LatestCommit..."
-  Invoke-WebRequest -Uri $archiveUrl -OutFile $zip -Headers @{ 'User-Agent'='LocalGrokbot-Updater' } -TimeoutSec 180
+  Invoke-WebRequest -Uri $archiveUrl -OutFile $zip -Headers @{ 'User-Agent'='Free-Grok-Bot-Updater' } -TimeoutSec 180
   Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
   $source = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
   if (-not $source -or -not (Test-Path (Join-Path $source.FullName 'package-lock.json')) -or -not (Test-Path (Join-Path $source.FullName 'server'))) {
@@ -59,6 +61,7 @@ try {
     Move-Item -LiteralPath (Join-Path $ProjectRoot 'node_modules') -Destination $oldModules
     $moduleMoved = $true
   }
+
   Write-Host 'Installing the new application files...'
   $sourceChanged = $true
   Invoke-Robocopy -Source $source.FullName -Destination $ProjectRoot -Purge
@@ -73,13 +76,29 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "The updated app build failed (exit $LASTEXITCODE)." }
   } finally { Pop-Location }
 
-  Write-Host 'Update installed. Starting Local Grokbot again...'
+  Write-Host 'Update installed. Starting Free-Grok-Bot again...'
   & (Join-Path $ProjectRoot 'scripts/start-windows.ps1') -NoBrowser
   if ($LASTEXITCODE -ne 0) { throw 'The updated server launcher failed.' }
+
   $port = 8787
   $envFile = Join-Path $ProjectRoot '.env'
   if (Test-Path $envFile) {
-    $portLine = Select-String -Path $envFile -Pattern '^\s*PORT\s*=\s*(\d+)\s*(?:#.*)? the installed commit only after the launcher has confirmed HTTP readiness.
+    $portLine = Select-String -Path $envFile -Pattern '^\s*PORT\s*=\s*(\d+)\s*(?:#.*)?$' | Select-Object -Last 1
+    if ($portLine) {
+      $candidatePort = [int]$portLine.Matches[0].Groups[1].Value
+      if ($candidatePort -ge 1 -and $candidatePort -le 65535) { $port = $candidatePort }
+    }
+  }
+
+  $healthy = $false
+  for ($i=0; $i -lt 30; $i++) {
+    try {
+      $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 2
+      if ($health.ok -eq $true) { $healthy = $true; break }
+    } catch { Start-Sleep -Seconds 1 }
+  }
+  if (-not $healthy) { throw 'The updated server did not pass its health check. The previous version will be restored.' }
+
   $stateDir = Split-Path -Parent $StatePath
   New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
   @{ commit=$LatestCommit; updatedAt=(Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content -Encoding utf8 $StatePath
@@ -97,38 +116,6 @@ try {
     Move-Item -LiteralPath $oldModules -Destination (Join-Path $ProjectRoot 'node_modules')
   }
   try { & (Join-Path $ProjectRoot 'scripts/start-windows.ps1') -NoOpen } catch { Write-Warning "Could not restart previous version: $_" }
-  throw
-} finally {
-  Stop-Transcript | Out-Null
-}
- | Select-Object -Last 1
-    if ($portLine -and [int]$portLine.Matches[0].Groups[1].Value -ge 1 -and [int]$portLine.Matches[0].Groups[1].Value -le 65535) { $port = [int]$portLine.Matches[0].Groups[1].Value }
-  }
-  $healthy = $false
-  for ($i=0; $i -lt 30; $i++) {
-    try {
-      $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 2
-      if ($health.ok -eq $true) { $healthy = $true; break }
-    } catch { Start-Sleep -Seconds 1 }
-  }
-  if (-not $healthy) { throw 'The updated server did not pass its health check. The previous version will be restored.' }
-  # Record the installed commit only after the launcher has confirmed HTTP readiness.
-  $stateDir = Split-Path -Parent $StatePath
-  New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
-  @{ commit=$LatestCommit; updatedAt=(Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content -Encoding utf8 $StatePath
-  if ($moduleMoved -and (Test-Path $oldModules)) { Remove-Item -LiteralPath $oldModules -Recurse -Force; $moduleMoved = $false }
-  Write-Host 'Update completed successfully.'
-} catch {
-  Write-Error $_
-  if ($sourceChanged -and (Test-Path $backup)) {
-    Write-Warning 'Restoring the previous application code...'
-    try { Invoke-Robocopy -Source $backup -Destination $ProjectRoot -Purge } catch { Write-Error "Code restore failed: $_" }
-  }
-  if ($moduleMoved -and (Test-Path $oldModules)) {
-    if (Test-Path (Join-Path $ProjectRoot 'node_modules')) { Remove-Item -LiteralPath (Join-Path $ProjectRoot 'node_modules') -Recurse -Force }
-    Move-Item -LiteralPath $oldModules -Destination (Join-Path $ProjectRoot 'node_modules')
-  }
-  try { & (Join-Path $ProjectRoot 'scripts/start-windows.ps1') -NoOpen } catch { Write-Error "Could not restart previous version: $_" }
   throw
 } finally {
   Stop-Transcript | Out-Null

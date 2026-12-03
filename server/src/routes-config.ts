@@ -32,6 +32,41 @@ const toSkill = (s: any): Skill => ({ id: s.id, botId: s.bot_id, name: s.name, d
 const listSkills = (botId: string) => (db.prepare('SELECT * FROM skills WHERE bot_id=? ORDER BY created_at ASC').all(botId) as any[]).map(toSkill);
 
 
+// ---------- local runtime diagnostics ----------
+
+configApi.get('/diagnostics', async (c) => {
+  const checks: { name: string; status: 'ok' | 'warning' | 'error'; detail: string }[] = [];
+  try {
+    const integrity = db.pragma('quick_check') as any[];
+    checks.push({ name: 'Local database', status: integrity[0]?.quick_check === 'ok' ? 'ok' : 'error', detail: integrity[0]?.quick_check ?? 'No integrity result' });
+  } catch (e: any) {
+    checks.push({ name: 'Local database', status: 'error', detail: String(e?.message ?? e).slice(0, 160) });
+  }
+  const selected = modelProviderPublic(c.get('user').id);
+  if (selected.provider === 'ollama') {
+    try {
+      const base = new URL(env.modelBaseUrl);
+      base.pathname = '/api/tags'; base.search = '';
+      const response = await fetch(base, { signal: AbortSignal.timeout(2500) });
+      if (!response.ok) checks.push({ name: 'Ollama', status: 'error', detail: `Ollama returned HTTP ${response.status}` });
+      else {
+        const payload = await response.json() as { models?: { name?: string }[] };
+        const names = (payload.models ?? []).map((m) => m.name).filter(Boolean) as string[];
+        const found = names.some((name) => name === selected.model || name.startsWith(`${selected.model}:`));
+        checks.push({ name: 'Ollama', status: 'ok', detail: `Connected · ${names.length} model(s) installed` });
+        checks.push({ name: 'Selected model', status: found ? 'ok' : 'warning', detail: found ? selected.model : `${selected.model} not found in Ollama's installed models` });
+      }
+    } catch (e: any) {
+      checks.push({ name: 'Ollama', status: 'error', detail: e?.name === 'TimeoutError' ? 'Timed out after 2.5 seconds' : 'Could not reach the configured Ollama server' });
+    }
+  } else {
+    checks.push({ name: 'Model provider', status: selected.keyConfigured ? 'ok' : 'error', detail: selected.keyConfigured ? `${selected.provider} configured · ${selected.model}` : 'Selected provider has no saved API key' });
+  }
+  checks.push({ name: 'Connected apps', status: env.composioKey ? 'ok' : 'warning', detail: env.composioKey ? 'Composio is configured' : 'Composio is optional; connected-app features are unavailable' });
+  checks.push({ name: 'Cloud Bot computers', status: env.orgoKey ? 'ok' : 'warning', detail: env.orgoKey ? 'Orgo is configured' : 'Orgo is optional; cloud Bot computers are unavailable' });
+  return c.json({ checkedAt: now(), checks });
+});
+
 // ---------- encrypted model provider settings ----------
 
 configApi.get('/model-provider', (c) => c.json(modelProviderPublic(c.get('user').id)));

@@ -14,6 +14,7 @@ import { consolidateBot, historySize, maybeCompact, memoryConfig } from './agent
 import { idleConfig, viewerCount, viewerCountForUser } from './idle.js';
 import { loadHistory } from './store.js';
 import type { LibraryFile, Memory, Skill } from './types.js';
+import { modelProviderPublic, saveModelProvider, testModelProvider, testModelProviderKey, addModelProviderKey, listModelProviderKeys, removeModelProviderKey, setModelProviderKeyEnabled, isModelProviderId, type ModelProviderId } from './model-providers.js';
 
 /**
  * Bot settings, skills, library, computer controls and memory maintenance.
@@ -29,6 +30,45 @@ const ownBot = findOwnedBot;
 const toMemory = (m: any): Memory => ({ id: m.id, botId: m.bot_id, text: m.text, createdAt: m.created_at, source: m.source === 'learned' ? 'learned' : 'chat' });
 const toSkill = (s: any): Skill => ({ id: s.id, botId: s.bot_id, name: s.name, description: s.description ?? '', body: s.body, createdAt: s.created_at, updatedAt: s.updated_at ?? s.created_at });
 const listSkills = (botId: string) => (db.prepare('SELECT * FROM skills WHERE bot_id=? ORDER BY created_at ASC').all(botId) as any[]).map(toSkill);
+
+
+// ---------- encrypted model provider settings ----------
+
+configApi.get('/model-provider', (c) => c.json(modelProviderPublic(c.get('user').id)));
+configApi.post('/model-provider/keys', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as any;
+  try {
+    if (!isModelProviderId(body.provider)) return c.json({ error: 'Choose a supported provider' }, 400);
+    const key = addModelProviderKey(c.get('user').id, body.provider, String(body.model ?? ''), String(body.apiKey ?? ''), String(body.accountId ?? ''));
+    return c.json({ key, savedKeys: listModelProviderKeys(c.get('user').id) }, 201);
+  } catch (e: any) { return c.json({ error: e?.message ?? 'Could not add provider key' }, 400); }
+});
+configApi.post('/model-provider/keys/:id/test', async (c) => {
+  try { return c.json(await testModelProviderKey(c.get('user').id, c.req.param('id'))); }
+  catch (e: any) { return c.json({ error: e?.message ?? 'Provider test failed' }, 502); }
+});
+configApi.delete('/model-provider/keys/:id', (c) => {
+  const ok = removeModelProviderKey(c.get('user').id, c.req.param('id'));
+  return ok ? c.json({ ok: true }) : c.json({ error: 'Provider key not found' }, 404);
+});
+configApi.patch('/model-provider/keys/:id', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as any;
+  if (typeof body.enabled !== 'boolean') return c.json({ error: 'enabled must be true or false' }, 400);
+  const ok = setModelProviderKeyEnabled(c.get('user').id, c.req.param('id'), body.enabled);
+  return ok ? c.json({ ok: true, savedKeys: listModelProviderKeys(c.get('user').id) }) : c.json({ error: 'Provider key not found' }, 404);
+});
+configApi.put('/model-provider', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as any;
+  if (!isModelProviderId(body.provider)) return c.json({ error: 'Choose a supported provider' }, 400);
+  try {
+    saveModelProvider(c.get('user').id, body.provider as ModelProviderId, String(body.model ?? ''), typeof body.apiKey === 'string' ? body.apiKey : undefined, body.clearKey === true, String(body.accountId ?? ''));
+    return c.json(modelProviderPublic(c.get('user').id));
+  } catch (e: any) { return c.json({ error: e?.message ?? 'Could not save provider settings' }, 400); }
+});
+configApi.post('/model-provider/test', async (c) => {
+  try { return c.json(await testModelProvider(c.get('user').id)); }
+  catch (e: any) { return c.json({ error: e?.message ?? 'Provider connection failed' }, 502); }
+});
 
 // ---------- settings bundle ----------
 

@@ -50,12 +50,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($script in @('scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1')) {
+          foreach ($script in @('scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1', 'scripts/setup-whisper.ps1')) {
             $tokens = $null; $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count) { throw "PowerShell syntax errors in $script`: $($errors -join '; ')" }
           }
-          foreach ($file in @('installer.bat', 'start.bat', 'stop.bat', 'scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
+          foreach ($file in @('installer.bat', 'start.bat', 'stop.bat', 'scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1', 'scripts/setup-whisper.ps1', 'scripts/local-whisper.py', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
             if (-not (Test-Path $file)) { throw "Required portable package file missing: $file" }
           }
           $installer = Get-Content installer.bat -Raw

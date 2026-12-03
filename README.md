@@ -306,7 +306,7 @@ Keep changes focused, run the typecheck and build, and describe how you verified
 
 ## Project status
 
-This is an experimental project. The core workflows are implemented. It has had a basic security review, not a professional audit. Bots within an account share a VM; Composio write approvals do not cover every possible action a Bot can take through its browser or shell.
+This is an experimental project. The integrated code provisions a dedicated persistent Orgo computer for each autonomous Bot, with tenant-scoped ownership and lifecycle protections. The P0 isolation and approval safeguards have automated regression coverage, but live multi-user Orgo provisioning, VNC, and deletion still require owner-run infrastructure testing. This has had a basic security review, not a professional audit; review `SECURITY.md` before exposing it beyond loopback.
 
 Planned work includes a faster executor inside each VM, file-based skills and task recording, a local-computer companion, and meeting support.
 

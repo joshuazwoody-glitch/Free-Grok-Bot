@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 /** Reads TEAMMATES_<name>, falling back to the pre-rename GROKBOT_<name> so existing .env files keep working. */
@@ -16,11 +17,26 @@ function positiveInt(value: string | undefined, fallback: number): number {
   return Number.isSafeInteger(n) && n > 0 ? n : fallback;
 }
 
-function req(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new Error(`Missing env ${name}`);
-  return v;
+function localSessionSecret(): string {
+  const path = fileURLToPath(new URL('../../data/session-secret', import.meta.url));
+  fs.mkdirSync(new URL('../../data/', import.meta.url), { recursive: true });
+  if (fs.existsSync(path)) return fs.readFileSync(path, 'utf8').trim();
+  const secret = randomBytes(48).toString('hex');
+  fs.writeFileSync(path, secret, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  return secret;
 }
+const modelProvider = process.env.MODEL_PROVIDER ?? (process.env.XAI_API_KEY ? 'xai' : process.env.GEMINI_API_KEY ? 'gemini' : 'ollama');
+const modelBaseUrl = modelProvider === 'ollama'
+  ? (process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434/v1')
+  : modelProvider === 'gemini'
+    ? (process.env.GEMINI_BASE_URL ?? 'https://generativelanguage.googleapis.com/v1beta/openai/')
+    : 'https://api.x.ai/v1';
+const modelApiKey = modelProvider === 'ollama' ? 'ollama' : modelProvider === 'gemini' ? (process.env.GEMINI_API_KEY ?? '') : (process.env.XAI_API_KEY ?? '');
+const modelName = modelProvider === 'ollama'
+  ? (process.env.OLLAMA_MODEL ?? 'qwen3:4b')
+  : modelProvider === 'gemini'
+    ? (process.env.GEMINI_MODEL ?? 'gemini-2.5-flash')
+    : (process.env.XAI_MODEL ?? 'grok-4.7');
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const isLoopbackUrl = (u: string) => {
@@ -37,10 +53,14 @@ export const env = {
   appUrl: process.env.APP_URL ?? 'http://localhost:5173',
   /** Public URL of this server, used for OAuth callbacks. */
   serverUrl,
-  xaiKey: req('XAI_API_KEY'),
+  modelProvider,
+  modelBaseUrl,
+  modelApiKey,
+  modelName,
+  xaiKey: process.env.XAI_API_KEY ?? '',
   xaiModel: process.env.XAI_MODEL ?? 'grok-4.7',
-  composioKey: req('COMPOSIO_API_KEY'),
-  orgoKey: req('ORGO_API_KEY'),
+  composioKey: process.env.COMPOSIO_API_KEY ?? '',
+  orgoKey: process.env.ORGO_API_KEY ?? '',
   /** Orgo workspace that holds every user's box. */
   orgoWorkspaceId: process.env.ORGO_WORKSPACE_ID ?? '',
   /** Orgo box size for new users. */
@@ -49,7 +69,7 @@ export const env = {
   /** Hard cap for Bot-owned Orgo computers per user; avoids silently consuming workspace capacity. */
   orgoMaxBotComputers: positiveInt(process.env.ORGO_MAX_BOT_COMPUTERS, 4),
   orgoResolution: process.env.ORGO_RESOLUTION ?? '1280x800x24',
-  sessionSecret: req('SESSION_SECRET'),
+  sessionSecret: process.env.SESSION_SECRET || localSessionSecret(),
   /**
    * Passwordless email sign-in for local testing. It lets anyone sign in as any email, so it only
    * turns on when the server listens on loopback and SERVER_URL is a localhost URL.

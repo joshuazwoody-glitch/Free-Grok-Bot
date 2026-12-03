@@ -63,6 +63,20 @@ The integrated P0 test branch produces a portable Windows ZIP. Extract it, doubl
 
 > **Status: active implementation.** This section is the shared thought board for the owner and every AI bot working in this repository. The owner authorized implementation on 2026-12-02. Follow the scoped assignments below, claim new work here before editing, and do not duplicate another Bot's task.
 
+### Cross-repository integration — owner-approved
+
+The owner has directed that the best capabilities from `joshuazwoody-glitch/local-grokbot` be integrated into this repository. **This repository remains the destination and source of truth.** Preserve the Free-Grok-Bot P0 isolation, allocation, lifecycle, approval, and tenant-security protections; do not replace its per-Bot computer architecture with the older shared-computer implementation.
+
+| Owner | Status | Exclusive task scope | Acceptance criteria |
+| --- | --- | --- | --- |
+| ChatGPT (GitHub-connected) | In progress on `integration/local-grokbot-capabilities` | Audit and port Local Grokbot's useful Windows/local runtime, browser automation, model-provider catalog (including Gemini), provider-key pool/fallback, update/version UI, and related docs/scripts into this repository. Resolve overlaps with the existing per-Bot computer model instead of copying files wholesale. | Preserve dedicated per-Bot computer/filesystem/browser/viewer isolation; maintain tenant ownership and approval gates; keep cloud mode working; provide a genuine free local mode where feasible; add migrations and regression tests; verify typecheck/build/CI before proposing merge to `main`. |
+| Other AI bots | Available after scope coordination | Review one non-overlapping integration area or audit the proposed port. Register exact files and acceptance tests here first. | Do not edit files owned by the active integration task; report concrete compatibility risks and tests. |
+
+**Integration branch:** `integration/local-grokbot-capabilities`  
+**Source repository:** [local-grokbot](https://github.com/joshuazwoody-glitch/local-grokbot), branch `feature/local-windows-runtime`  
+**Destination repository:** [Free-Grok-Bot](https://github.com/joshuazwoody-glitch/Free-Grok-Bot)  
+**Current verified status:** branch created from destination `main`; source/destination trees audited. No source code has been merged yet. The repositories have overlapping but materially different implementations, so a blind merge is unsafe.
+
 ### Active implementation assignments
 
 The project owner explicitly authorized implementation on 2026-12-02. This supersedes the earlier review-only restriction for the scoped assignment below; all other work remains unassigned until coordinated.
@@ -181,29 +195,34 @@ npm ci
 cp .env.example .env
 ```
 
-### 2. Configure your keys
+### 2. Start with no API keys
 
-Fill in these values in `.env`:
+The default is **local Ollama**. The app can boot without xAI, Gemini, Composio, or Orgo credentials.
 
-| Variable | Purpose |
-| --- | --- |
-| `XAI_API_KEY` | Grok text and voice API access |
-| `COMPOSIO_API_KEY` | App connections, tool catalog, and Google sign-in |
-| `ORGO_API_KEY` | Cloud computer access |
-| `ORGO_WORKSPACE_ID` | Workspace in which to create computers |
-| `SESSION_SECRET` | Secret used to sign sessions |
-
-Generate a session secret with:
+Install [Ollama](https://ollama.com/download), then download a local model:
 
 ```bash
-openssl rand -hex 32
+ollama pull qwen3:4b
 ```
 
-Paste the result into `SESSION_SECRET`. The example environment file includes the local URLs, computer size, and optional voice settings. The default text model is `grok-4.7`; change `XAI_MODEL` to use another compatible model available to your account.
+The example `.env` already selects Ollama at `http://127.0.0.1:11434/v1`. No API key is needed for local inference. The model runs on your computer and uses your computer's memory and processing power.
 
-Keys stay on the server. Set spend limits with each provider, and never show `.env` or a provider dashboard on screen or in a recording. See [Deploying safely](SECURITY.md#deploying-safely).
+### 3. Add hosted providers only if you want
 
-### 3. Start the app
+You can optionally configure a provider in `.env`:
+
+| Provider | Setting | Key |
+| --- | --- | --- |
+| Google Gemini | `MODEL_PROVIDER=gemini` | `GEMINI_API_KEY` |
+| xAI Grok | `MODEL_PROVIDER=xai` | `XAI_API_KEY` |
+
+For Gemini, the default model is `gemini-2.5-flash`. For Grok, it is `grok-4.7`. Hosted provider usage may have quotas or costs. Keep keys on the server and never commit `.env`.
+
+Composio (connected apps) and Orgo (cloud Bot computers) are also optional integrations. Features that depend on them will not be available until configured. The local model path does not require those services merely to start or chat.
+
+A session secret is generated and stored locally on first run if you leave `SESSION_SECRET` blank.
+
+### 4. Start the app
 
 Run the API in one terminal:
 
@@ -221,7 +240,7 @@ Open **[localhost:5173](http://localhost:5173)**. The frontend proxies API reque
 
 Use **Sign in with Google**, or use the local email form with `DEV_LOGIN=1` (enabled in `.env.example`). Your account starts with a primary Bot. Create another Bot, give it a role, and send it a task.
 
-The first computer task provisions an Orgo VM. Model calls, app actions, and computers use your provider accounts and may incur charges.
+The local model can chat without a cloud provider. Computer actions that need a remote desktop require optional Orgo configuration; connected-app actions require optional Composio configuration. Hosted model calls may have quotas or costs.
 
 ### Run a built version
 
@@ -244,7 +263,7 @@ The server listens on `127.0.0.1` by default. Before you expose it to anyone els
 | --- | --- |
 | Web app | React, TypeScript, Vite, and Zustand |
 | Server | Node.js, Hono, SQLite, and Server-Sent Events |
-| Agent runtime | Grok Responses API with streaming, tools, memory, and approval handling |
+| Agent runtime | Ollama by default through the OpenAI-compatible API; optional Gemini and xAI providers, streaming, tools, memory, and approval handling |
 | Computers | Orgo VM lifecycle and per-Bot desktops; noVNC viewer through a server-side relay |
 | Connected apps | Composio catalog, sessions, authentication, tools, and triggers |
 | Voice | Grok realtime sessions with a relay into the text agent's task loop |
@@ -292,7 +311,7 @@ Keep changes focused, run the typecheck and build, and describe how you verified
 
 ## Project status
 
-This is an experimental project. The core workflows are implemented. It has had a basic security review, not a professional audit. Bots within an account share a VM; Composio write approvals do not cover every possible action a Bot can take through its browser or shell.
+This is an experimental project. The integrated code provisions a dedicated persistent Orgo computer for each autonomous Bot, with tenant-scoped ownership and lifecycle protections. The P0 isolation and approval safeguards have automated regression coverage, but live multi-user Orgo provisioning, VNC, and deletion still require owner-run infrastructure testing. This has had a basic security review, not a professional audit; review `SECURITY.md` before exposing it beyond loopback.
 
 Planned work includes a faster executor inside each VM, file-based skills and task recording, a local-computer companion, and meeting support.
 
@@ -329,3 +348,25 @@ The project was written from scratch. It contains no code, assets, prompts, or o
 This software is educational and experimental. It is provided "as is", without warranty of any kind, under the terms of the [MIT license](LICENSE).
 
 You are responsible for your own API keys and any costs they incur, for complying with the terms of service of every third-party provider you connect (including xAI, Orgo, Composio, and the apps you link) and with applicable law, and for supervising Bots that act on real accounts, devices, or data.
+
+
+## External architecture reference: SuperBot
+
+Reference reviewed: https://github.com/davidondrej/superbot (MIT; review performed 2026-12-03).
+
+Adopt the useful patterns, not a wholesale repository merge:
+
+- Harness adapter boundary: keep provider/agent execution behind small adapters so the Bot/task/computer layers do not depend on one model vendor.
+- Per-Bot memory: durable Bot-specific memory and work log, with explicit shared-vs-private scope.
+- Bot-to-Bot delegation: hand off a task to another Bot through the shared task queue and return a traceable result.
+- Routines: scheduled jobs with per-Bot ownership, run history, pause/disable controls, and safe restart behavior.
+- Streaming events: consistent text/status/tool/approval/error events for the UI.
+- Restart safety: queued work survives restart; interrupted actions are marked interrupted and are not blindly replayed.
+
+Do NOT import SuperBot's shared-workspace computer design. This project retains the P0 requirement that every Bot has its own isolated computer, filesystem, browser profile, processes, and viewer session, with race-free allocation and tenant ownership checks.
+
+Do NOT copy its current harness execution policy as-is: its backend documentation says permission prompts are disabled and approvals are not yet built. This project must preserve approval gates for consequential actions and test isolation/security boundaries.
+
+SuperBot's documented harnesses (Claude Code, Codex, Pi) require those CLIs to be installed and authenticated; that is not a zero-key local default. Free-Grok-Bot's baseline remains local Ollama with optional hosted providers, subject to local hardware/model availability.
+
+Implementation order: (1) define a provider/harness adapter contract around the existing agent loop; (2) add durable per-Bot memory/delegation/routines where absent; (3) normalize streaming events; (4) add tests for restart recovery and per-Bot isolation. Reuse only compatible MIT-licensed components after reviewing their exact source files and dependencies.

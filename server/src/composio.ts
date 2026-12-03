@@ -4,10 +4,16 @@ import { db } from './db.js';
 import { env } from './env.js';
 import type { Toolkit } from './types.js';
 
-export const composio = new Composio({ apiKey: env.composioKey, provider: new OpenAIResponsesProvider() });
+// Keep the module safe to import in zero-key local mode. Every network-backed operation checks the real key first.
+export const composio = new Composio({ apiKey: env.composioKey || 'not-configured', provider: new OpenAIResponsesProvider() });
+
+function requireComposio(): void {
+  if (!env.composioKey) throw new Error('Composio is not configured. Add COMPOSIO_API_KEY to enable connected apps.');
+}
 
 const REST = 'https://backend.composio.dev/api/v3.1';
 async function rest<T = any>(path: string): Promise<T> {
+  requireComposio();
   const res = await fetch(`${REST}${path}`, { headers: { 'x-api-key': env.composioKey } });
   if (!res.ok) throw new Error(`Composio ${path}: ${res.status} ${await res.text()}`);
   return res.json() as Promise<T>;
@@ -19,6 +25,7 @@ type CatalogItem = Omit<Toolkit, 'connected'>;
 let catalogCache: { at: number; items: CatalogItem[] } | null = null;
 
 export async function catalog(): Promise<CatalogItem[]> {
+  if (!env.composioKey) return [];
   if (catalogCache && Date.now() - catalogCache.at < 3600_000) return catalogCache.items;
   const items: CatalogItem[] = [];
   let cursor: string | undefined;
@@ -49,12 +56,14 @@ export async function toolkitInfo(slug: string): Promise<CatalogItem | undefined
 // ---------- per-user connections ----------
 
 export async function connectedToolkits(userId: string): Promise<Set<string>> {
+  if (!env.composioKey) return new Set<string>();
   const r = await composio.connectedAccounts.list({ userIds: [userId], statuses: ['ACTIVE'] } as any);
   const items: any[] = (r as any).items ?? [];
   return new Set(items.map((i) => i.toolkit?.slug ?? i.toolkitSlug).filter(Boolean));
 }
 
 export async function connectionsDetail(userId: string) {
+  if (!env.composioKey) return [];
   const r = await composio.connectedAccounts.list({ userIds: [userId] } as any);
   return ((r as any).items ?? []).map((i: any) => ({ id: i.id, toolkit: i.toolkit?.slug ?? i.toolkitSlug, status: i.status }));
 }
@@ -71,6 +80,7 @@ export async function disconnect(userId: string, toolkit: string) {
 const sessionCache = new Map<string, any>();
 
 export async function sessionFor(userId: string): Promise<any> {
+  requireComposio();
   const cached = sessionCache.get(userId);
   if (cached) return cached;
   const row = db.prepare('SELECT session_id FROM composio_sessions WHERE user_id=?').get(userId) as any;
@@ -129,12 +139,14 @@ export const isReadOnlySlug = (slug: string) => READ_RE.test(slug.toUpperCase())
 // ---------- sign-in via Composio-managed Google (Gmail) connection ----------
 
 export async function startGoogleLogin(provisionalUserId: string, callbackUrl: string) {
+  requireComposio();
   const session = await composio.create(provisionalUserId, { manageConnections: false } as any);
   const req = await (session as any).authorize('gmail', { callbackUrl });
   return { redirectUrl: req.redirectUrl as string, connectedAccountId: req.id as string | undefined };
 }
 
 export async function googleProfile(connectedAccountId: string): Promise<{ email: string; name?: string }> {
+  requireComposio();
   const r: any = await composio.tools.proxyExecute({
     endpoint: 'https://gmail.googleapis.com/gmail/v1/users/me/profile',
     method: 'GET',
@@ -147,5 +159,6 @@ export async function googleProfile(connectedAccountId: string): Promise<{ email
 }
 
 export async function deleteConnection(id: string) {
+  if (!env.composioKey) return;
   try { await composio.connectedAccounts.delete(id); } catch { /* ignore */ }
 }

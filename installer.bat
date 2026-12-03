@@ -91,7 +91,10 @@ if errorlevel 1 (
 )
 echo.
 echo Opening your private configuration file.
-echo Fill in XAI_API_KEY, COMPOSIO_API_KEY, ORGO_API_KEY and ORGO_WORKSPACE_ID.
+echo Local Ollama mode needs no API keys. Configure optional providers only if you want them:
+echo Gemini: set MODEL_PROVIDER=gemini and GEMINI_API_KEY.
+echo Grok and voice: set MODEL_PROVIDER=xai and XAI_API_KEY.
+echo Connected apps: COMPOSIO_API_KEY. Cloud Bot computers: ORGO_API_KEY and ORGO_WORKSPACE_ID.
 echo Keep this file private. Do not send it to anyone or upload it.
 start "" notepad.exe ".env"
 echo.

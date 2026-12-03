@@ -43,6 +43,7 @@ export const SPEEDS = [0.7, 0.85, 1, 1.15, 1.3, 1.5];
 
 let voiceCache: { at: number; voices: VoiceOption[] } | null = null;
 async function listVoices(): Promise<VoiceOption[]> {
+  if (!env.xaiKey) return FALLBACK_VOICES;
   if (voiceCache && Date.now() - voiceCache.at < 3600_000) return voiceCache.voices;
   try {
     const r = await fetch(`${XAI}/tts/voices`, { headers: xaiHeaders(), signal: AbortSignal.timeout(8000) });
@@ -233,6 +234,7 @@ const fmtDuration = (ms: number) => {
 voiceApi.get('/options', async (c) => c.json({ voices: await listVoices(), languages: LANGUAGES, speeds: SPEEDS }));
 
 voiceApi.post('/session', async (c) => {
+  if (!env.xaiKey) return c.json({ error: 'Voice requires an optional XAI_API_KEY. Local text chat does not.' }, 503);
   const user = c.get('user');
   const { botId } = await c.req.json<{ botId: string }>().catch(() => ({ botId: '' }));
   const bot = ownBot(user.id, botId);
@@ -408,6 +410,7 @@ setInterval(() => {
 // ---------- TTS preview & STT dictation ----------
 
 voiceApi.post('/preview', async (c) => {
+  if (!env.xaiKey) return c.json({ error: 'Voice preview requires an optional XAI_API_KEY.' }, 503);
   const user = c.get('user');
   const p = await c.req.json<{ botId?: string; voice?: string; speed?: number; language?: string; text?: string; codec?: 'mp3' | 'pcm' }>().catch(() => ({} as any));
   const bot = ownBot(user.id, p.botId);
@@ -433,6 +436,7 @@ voiceApi.post('/preview', async (c) => {
 });
 
 voiceApi.post('/stt', async (c) => {
+  if (!env.xaiKey) return c.json({ error: 'Voice transcription requires an optional XAI_API_KEY.' }, 503);
   const form = await c.req.formData().catch(() => null);
   const file = form?.get('file');
   if (!file || typeof file === 'string') return c.json({ error: 'file required' }, 400);

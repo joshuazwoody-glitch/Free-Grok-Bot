@@ -13,7 +13,8 @@ import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool,
 import { BotQueue } from './bot-queue.js';
 import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, sameApprovalActions } from './approval-batch.js';
 
-const xai = new OpenAI({ apiKey: env.xaiKey, baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
+const xai = new OpenAI({ apiKey: env.xaiKey || 'not-configured', baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
+const compatibleModel = new OpenAI({ apiKey: env.modelApiKey || 'ollama', baseURL: env.modelBaseUrl, timeout: 360_000, maxRetries: 1 });
 
 export type Trigger =
   | { type: 'user'; text: string }
@@ -175,8 +176,7 @@ async function runTurn(botId: string, trigger: Trigger) {
     const tools = [
       ...functionSchemas(),
       ...(await composioTools(userId)),
-      { type: 'web_search' },
-      { type: 'x_search' },
+      ...(env.modelProvider === 'xai' ? [{ type: 'web_search' }, { type: 'x_search' }] : []),
     ];
 
     for (let step = 0; step < MAX_STEPS; step++) {
@@ -332,6 +332,7 @@ async function finishPending(ctx: ToolCtx, st: PendingState, reason: string) {
 async function callModel(ctx: ToolCtx, tools: any[], signal: AbortSignal): Promise<{ output: any[] }> {
   const { botId, userId } = ctx;
   const bot = getBotRow(botId);
+  if (env.modelProvider !== 'xai') return callCompatibleModel(ctx, tools, signal);
   // Runs inside the bot's serial queue, so compaction can't race a turn.
   const history = await maybeCompact(botId, loadHistory(botId)).catch(() => loadHistory(botId));
   // The model is only called when no approval is pending, so every orphaned call can be repaired.
@@ -406,6 +407,95 @@ async function callModel(ctx: ToolCtx, tools: any[], signal: AbortSignal): Promi
   if (!final) throw new Error('model stream ended without a response');
   if (final.usage?.input_tokens) noteUsage(botId, final.usage.input_tokens, history.length);
   return { output: final.output ?? [] };
+}
+
+
+/** OpenAI-compatible providers: Ollama by default, Gemini when configured. */
+async function callCompatibleModel(ctx: ToolCtx, tools: any[], signal: AbortSignal): Promise<{ output: any[] }> {
+  const { botId, userId } = ctx;
+  const history = await maybeCompact(botId, loadHistory(botId)).catch(() => loadHistory(botId));
+  const input = [{ role: 'system', content: await systemPrompt(userId, botId) }, ...pruneImages(repairHistory(history))];
+  const messages = responsesInputToChat(input);
+  const chatTools = tools.filter((t: any) => t?.type === 'function' && t.name).map((t: any) => ({
+    type: 'function' as const,
+    function: { name: t.name, description: t.description ?? '', parameters: t.parameters ?? { type: 'object', properties: {} } },
+  }));
+  const stream = await compatibleModel.chat.completions.create({
+    model: env.modelName,
+    messages,
+    ...(chatTools.length ? { tools: chatTools, tool_choice: 'auto' as const } : {}),
+    stream: true,
+  }, { signal });
+  let msgSeq: number | null = null;
+  let text = '';
+  let lastFlush = 0;
+  const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
+  const flush = (streaming: boolean) => {
+    const body: MessageBody = { type: 'message', role: 'assistant', text, streaming };
+    if (msgSeq === null) msgSeq = appendRow(botId, 'message', body).seq;
+    else updateRow(botId, msgSeq, body);
+    lastFlush = Date.now();
+  };
+  let usage: any;
+  for await (const chunk of stream as AsyncIterable<any>) {
+    const delta = chunk.choices?.[0]?.delta;
+    if (typeof delta?.content === 'string') {
+      text += delta.content;
+      if (msgSeq === null || Date.now() - lastFlush > 120) flush(true);
+    }
+    for (const tc of delta?.tool_calls ?? []) {
+      const index = Number(tc.index ?? 0);
+      const cur = toolCalls.get(index) ?? { id: '', name: '', arguments: '' };
+      if (tc.id) cur.id = tc.id;
+      if (tc.function?.name) cur.name = mergeStreamedToolName(cur.name, tc.function.name);
+      if (tc.function?.arguments) cur.arguments += tc.function.arguments;
+      toolCalls.set(index, cur);
+    }
+    if (chunk.usage) usage = chunk.usage;
+  }
+  if (msgSeq !== null) flush(false);
+  const output: any[] = [];
+  if (text) output.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
+  for (const tc of toolCalls.values()) if (tc.name) output.push({
+    type: 'function_call', call_id: tc.id || newId('call'), name: tc.name, arguments: tc.arguments || '{}',
+  });
+  if (usage?.prompt_tokens) noteUsage(botId, usage.prompt_tokens, history.length);
+  return { output };
+}
+
+function responsesInputToChat(input: any[]): any[] {
+  const messages: any[] = [];
+  for (const item of input) {
+    if (item?.role === 'system' || item?.role === 'user') {
+      let content: any = item.content;
+      if (Array.isArray(content)) content = content.map((part: any) => {
+        if (part?.type === 'input_text' || part?.type === 'output_text' || part?.type === 'text') return { type: 'text', text: part.text ?? '' };
+        if (part?.type === 'input_image') {
+          const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url ?? part.url;
+          return url ? { type: 'image_url', image_url: { url } } : null;
+        }
+        return null;
+      }).filter(Boolean);
+      messages.push({ role: item.role, content });
+    } else if (item?.type === 'message' && item.role === 'assistant') {
+      const content = Array.isArray(item.content) ? item.content.filter((p: any) => p?.type === 'output_text' || p?.type === 'text').map((p: any) => p.text ?? '').join('') : item.content;
+      if (content) messages.push({ role: 'assistant', content });
+    } else if (item?.type === 'function_call') {
+      const prev = messages[messages.length - 1];
+      const call = { id: item.call_id, type: 'function', function: { name: item.name, arguments: item.arguments ?? '{}' } };
+      if (prev?.role === 'assistant' && prev.content === null && Array.isArray(prev.tool_calls)) prev.tool_calls.push(call);
+      else messages.push({ role: 'assistant', content: null, tool_calls: [call] });
+    } else if (item?.type === 'function_call_output') {
+      messages.push({ role: 'tool', tool_call_id: item.call_id, content: typeof item.output === 'string' ? item.output : JSON.stringify(item.output ?? '') });
+    }
+  }
+  return messages;
+}
+
+function mergeStreamedToolName(current: string, incoming: string): string {
+  if (!incoming || incoming === current || current.endsWith(incoming)) return current;
+  if (!current || incoming.startsWith(current)) return incoming;
+  return current + incoming;
 }
 
 // ---------- misc ----------

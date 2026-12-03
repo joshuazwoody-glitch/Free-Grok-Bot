@@ -74,7 +74,7 @@ try {
   } finally { Pop-Location }
 
   Write-Host 'Update installed. Starting Local Grokbot again...'
-  & (Join-Path $ProjectRoot 'scripts/start-windows.ps1') -NoOpen
+  & (Join-Path $ProjectRoot 'scripts/start-windows.ps1') -NoBrowser
   if ($LASTEXITCODE -ne 0) { throw 'The updated server did not restart successfully.' }
   # Record the installed commit only after the launcher has confirmed HTTP readiness.
   $stateDir = Split-Path -Parent $StatePath

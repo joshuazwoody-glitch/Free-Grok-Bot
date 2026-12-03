@@ -90,6 +90,13 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
+echo Optional: install offline speech dictation (Python 3.11 and a model download).
+choice /C YN /M "Install offline dictation now"
+if errorlevel 2 goto whisper_skipped
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\setup-whisper.ps1"
+if errorlevel 1 echo WARNING: Offline dictation was not installed. You can retry scripts\setup-whisper.ps1 later.
+:whisper_skipped
+echo.
 echo Opening your private configuration file.
 echo Local Ollama mode needs no API keys. Configure optional providers only if you want them:
 echo Gemini: set MODEL_PROVIDER=gemini and GEMINI_API_KEY.

@@ -6,6 +6,7 @@ on:
       - work/windows-portable-zip-launcher
       - release/p0-test-integration
       - release/p0-clean
+      - integration/local-grokbot-capabilities
   pull_request:
     paths:
       - 'installer.bat'

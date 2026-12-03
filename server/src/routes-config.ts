@@ -6,7 +6,7 @@ import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { findOwnedBot } from './lib/ownership.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { listRoutines, listTasks } from './store.js';
+import { allLive, listRoutines, listTasks } from './store.js';
 import { BOX_ROOT, botComputerState, computerState, ensureBotComputer, terminateBotBrowser } from './computer.js';
 import { orgo } from './orgo.js';
 import { isBotStopping, resumeBot, runInBotQueue, stopBotAndWait } from './agent/loop.js';
@@ -15,6 +15,7 @@ import { idleConfig, viewerCount, viewerCountForUser } from './idle.js';
 import { loadHistory } from './store.js';
 import type { LibraryFile, Memory, Skill } from './types.js';
 import { modelProviderPublic, saveModelProvider, testModelProvider, testModelProviderKey, addModelProviderKey, listModelProviderKeys, removeModelProviderKey, setModelProviderKeyEnabled, isModelProviderId, type ModelProviderId } from './model-providers.js';
+import { beginUpdate, checkForUpdate } from './update.js';
 
 /**
  * Bot settings, skills, library, computer controls and memory maintenance.
@@ -103,6 +104,25 @@ configApi.put('/model-provider', async (c) => {
 configApi.post('/model-provider/test', async (c) => {
   try { return c.json(await testModelProvider(c.get('user').id)); }
   catch (e: any) { return c.json({ error: e?.message ?? 'Provider connection failed' }, 502); }
+});
+
+
+// ---------- verified Windows app updates ----------
+configApi.get('/updates/check', async (c) => {
+  try { return c.json(await checkForUpdate()); }
+  catch (e: any) { return c.json({ error: e?.message ?? 'Could not check GitHub for updates' }, 502); }
+});
+configApi.post('/updates/install', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as any;
+  const busyBots = allLive(c.get('user').id).filter((state) => state.isRunning || state.awaiting);
+  if (busyBots.length) return c.json({ error: `Wait for ${busyBots.length} Bot task(s) to finish before updating. Your active work has not been interrupted.` }, 409);
+  try {
+    const latest = await checkForUpdate();
+    if (!latest.updateAvailable) return c.json({ ok: true, upToDate: true, latestCommit: latest.latestCommit });
+    if (body.commit !== latest.latestCommit) return c.json({ error: 'The GitHub version changed since the last check. Check for updates again.' }, 409);
+    const result = beginUpdate(latest.latestCommit);
+    return c.json({ ...result, latestCommit: latest.latestCommit });
+  } catch (e: any) { return c.json({ error: e?.message ?? 'Could not start the update' }, 400); }
 });
 
 // ---------- settings bundle ----------

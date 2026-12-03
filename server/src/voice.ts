@@ -4,6 +4,11 @@
 // tools, records call start/end rows, and proxies TTS (voice preview) and STT (composer dictation).
 import { Hono } from 'hono';
 import OpenAI from 'openai';
+import { execFile } from 'node:child_process';
+import { mkdtemp, writeFile, rm, access } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db, now } from './db.js';
 import { env } from './env.js';
 import { newId } from './lib/ids.js';
@@ -12,9 +17,43 @@ import type { AuthVars } from './lib/auth.js';
 import { appendRow, emitBot, getBotRow, getLive, listRoutines, listTasks, updateRow } from './store.js';
 import { enqueue } from './agent/loop.js';
 import { computerState } from './computer.js';
+import { getModelProvider } from './model-providers.js';
 import type { ActivityKind, EventBody, MessageBody, RowBody, VoiceCallRecord, VoiceOption } from './types.js';
 
 export const voiceApi = new Hono<AuthVars>();
+
+async function transcribeLocally(file: File, language: string): Promise<string> {
+  const rootPython = process.platform === 'win32'
+    ? '../../.venv-whisper/Scripts/python.exe'
+    : '../../.venv-whisper/bin/python';
+  const python = fileURLToPath(new URL(rootPython, import.meta.url));
+  const script = fileURLToPath(new URL('../../scripts/local-whisper.py', import.meta.url));
+  await access(python);
+  const dir = await mkdtemp(join(tmpdir(), 'free-grok-bot-stt-'));
+  const extension = file.name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'audio';
+  const input = join(dir, \`dictation.\${extension}\`);
+  try {
+    await writeFile(input, Buffer.from(await file.arrayBuffer()));
+    const lang = language === 'auto' ? 'auto' : language.split('-')[0].toLowerCase();
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(python, [script, input, lang], {
+        timeout: 300_000,
+        maxBuffer: 1_000_000,
+        windowsHide: true,
+        env: { ...process.env, WHISPER_MODEL: process.env.WHISPER_MODEL || 'base' },
+      }, (error, output, stderr) => {
+        if (error) reject(new Error(stderr || error.message));
+        else resolve(output);
+      });
+    });
+    const result = JSON.parse(stdout.trim().split(/\r?\n/).at(-1) || '{}') as { text?: string; error?: string };
+    if (result.error) throw new Error(result.error);
+    return String(result.text ?? '').trim();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 
 const XAI = 'https://api.x.ai/v1';
 const VOICE_MODEL = process.env.XAI_VOICE_MODEL ?? 'grok-voice-latest';
@@ -436,18 +475,27 @@ voiceApi.post('/preview', async (c) => {
 });
 
 voiceApi.post('/stt', async (c) => {
-  if (!env.xaiKey) return c.json({ error: 'Voice transcription requires an optional XAI_API_KEY.' }, 503);
   const form = await c.req.formData().catch(() => null);
   const file = form?.get('file');
   if (!file || typeof file === 'string') return c.json({ error: 'file required' }, 400);
   if (file.size > 25 * 1024 * 1024) return c.json({ error: 'recording too long' }, 413);
   if (file.size < 200) return c.json({ text: '' });
+  const language = String(form?.get('language') ?? 'auto');
+  const provider = getModelProvider(c.get('user').id);
+  if (provider.provider !== 'xai' || !provider.apiKey) {
+    try {
+      const text = await transcribeLocally(file, language);
+      return c.json({ text });
+    } catch (error: any) {
+      console.warn('[voice] local transcription failed:', error?.message ?? error);
+      return c.json({ error: 'Offline dictation is not installed. Run scripts/setup-whisper.ps1 from the app folder, then retry.' }, 503);
+    }
+  }
   const out = new FormData();
   out.append('model', STT_MODEL);
-  const lang = String(form?.get('language') ?? '');
-  if (lang && lang !== 'auto' && /^[a-z]{2}$/.test(lang)) out.append('language', lang);
-  out.append('file', file, file.name || 'dictation.webm'); // must be last
-  const r = await fetch(`${XAI}/stt`, { method: 'POST', headers: xaiHeaders(), body: out, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+  if (language !== 'auto' && /^[a-z]{2}$/.test(language)) out.append('language', language);
+  out.append('file', file, file.name || 'dictation.webm');
+  const r = await fetch(\`\${XAI}/stt\`, { method: 'POST', headers: { Authorization: \`Bearer \${provider.apiKey}\` }, body: out, signal: AbortSignal.timeout(60_000) }).catch(() => null);
   if (!r?.ok) {
     console.warn('[voice] stt failed', r?.status, (await r?.text().catch(() => ''))?.slice(0, 200));
     return c.json({ error: 'Transcription failed' }, 502);

@@ -195,29 +195,34 @@ npm ci
 cp .env.example .env
 ```
 
-### 2. Configure your keys
+### 2. Start with no API keys
 
-Fill in these values in `.env`:
+The default is **local Ollama**. The app can boot without xAI, Gemini, Composio, or Orgo credentials.
 
-| Variable | Purpose |
-| --- | --- |
-| `XAI_API_KEY` | Grok text and voice API access |
-| `COMPOSIO_API_KEY` | App connections, tool catalog, and Google sign-in |
-| `ORGO_API_KEY` | Cloud computer access |
-| `ORGO_WORKSPACE_ID` | Workspace in which to create computers |
-| `SESSION_SECRET` | Secret used to sign sessions |
-
-Generate a session secret with:
+Install [Ollama](https://ollama.com/download), then download a local model:
 
 ```bash
-openssl rand -hex 32
+ollama pull qwen3:4b
 ```
 
-Paste the result into `SESSION_SECRET`. The example environment file includes the local URLs, computer size, and optional voice settings. The default text model is `grok-4.7`; change `XAI_MODEL` to use another compatible model available to your account.
+The example `.env` already selects Ollama at `http://127.0.0.1:11434/v1`. No API key is needed for local inference. The model runs on your computer and uses your computer's memory and processing power.
 
-Keys stay on the server. Set spend limits with each provider, and never show `.env` or a provider dashboard on screen or in a recording. See [Deploying safely](SECURITY.md#deploying-safely).
+### 3. Add hosted providers only if you want
 
-### 3. Start the app
+You can optionally configure a provider in `.env`:
+
+| Provider | Setting | Key |
+| --- | --- | --- |
+| Google Gemini | `MODEL_PROVIDER=gemini` | `GEMINI_API_KEY` |
+| xAI Grok | `MODEL_PROVIDER=xai` | `XAI_API_KEY` |
+
+For Gemini, the default model is `gemini-2.5-flash`. For Grok, it is `grok-4.7`. Hosted provider usage may have quotas or costs. Keep keys on the server and never commit `.env`.
+
+Composio (connected apps) and Orgo (cloud Bot computers) are also optional integrations. Features that depend on them will not be available until configured. The local model path does not require those services merely to start or chat.
+
+A session secret is generated and stored locally on first run if you leave `SESSION_SECRET` blank.
+
+### 4. Start the app
 
 Run the API in one terminal:
 
@@ -235,7 +240,7 @@ Open **[localhost:5173](http://localhost:5173)**. The frontend proxies API reque
 
 Use **Sign in with Google**, or use the local email form with `DEV_LOGIN=1` (enabled in `.env.example`). Your account starts with a primary Bot. Create another Bot, give it a role, and send it a task.
 
-The first computer task provisions an Orgo VM. Model calls, app actions, and computers use your provider accounts and may incur charges.
+The local model can chat without a cloud provider. Computer actions that need a remote desktop require optional Orgo configuration; connected-app actions require optional Composio configuration. Hosted model calls may have quotas or costs.
 
 ### Run a built version
 
@@ -258,7 +263,7 @@ The server listens on `127.0.0.1` by default. Before you expose it to anyone els
 | --- | --- |
 | Web app | React, TypeScript, Vite, and Zustand |
 | Server | Node.js, Hono, SQLite, and Server-Sent Events |
-| Agent runtime | Grok Responses API with streaming, tools, memory, and approval handling |
+| Agent runtime | Ollama by default through the OpenAI-compatible API; optional Gemini and xAI providers, streaming, tools, memory, and approval handling |
 | Computers | Orgo VM lifecycle and per-Bot desktops; noVNC viewer through a server-side relay |
 | Connected apps | Composio catalog, sessions, authentication, tools, and triggers |
 | Voice | Grok realtime sessions with a relay into the text agent's task loop |

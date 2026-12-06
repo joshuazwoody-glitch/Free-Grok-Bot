@@ -41,7 +41,7 @@ export function runRoutine(id: string) {
   if (!r || !enqueueFn) return null;
   const runId = newId('run');
   const startedAt = now();
-  db.prepare('INSERT INTO routine_runs(id,routine_id,bot_id,status,started_at) VALUES (?,?,?,'queued',?)')
+  db.prepare("INSERT INTO routine_runs(id,routine_id,bot_id,status,started_at) VALUES (?,?,?,'queued',?)")
     .run(runId, id, r.bot_id, startedAt);
   db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(startedAt, id);
   appendRow(r.bot_id, 'event', { type: 'event', event: 'routine-run', text: `Running routine: ${r.name}`, ref: id });

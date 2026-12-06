@@ -329,8 +329,8 @@ api.patch('/routines/:id', async (c) => {
 api.post('/routines/:id/run', (c) => {
   const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(c.req.param('id'), c.get('user').id) as any;
   if (!r) return c.json({ error: 'not found' }, 404);
-  runRoutine(r.id);
-  return c.json({ ok: true });
+  const runId = runRoutine(r.id);
+  return c.json({ ok: true, runId });
 });
 
 api.delete('/routines/:id', async (c) => {

@@ -11,6 +11,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#what-you-can-do">Features</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/DOCKER_SANDBOXES.md">Local microVMs</a> ·
   <a href="#development">Development</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="https://github.com/joshuazwoody-glitch/Free-Grok-Bot/issues">Issues</a>
@@ -271,6 +272,10 @@ The server listens on `127.0.0.1` by default. Before you expose it to anyone els
 The server owns the agent loop. It builds context, streams a model response, executes tools, pauses for approvals when required, and continues until the task is done. Voice hands work to that same loop.
 
 For the details, read the [architecture guide](docs/ARCHITECTURE.md), [Orgo integration guide](docs/orgo-builder-guide.md), and [Grok and Composio integration guide](docs/xai-and-composio.md).
+
+## Optional local Bot microVMs
+
+On supported Windows 11, macOS, and Linux systems, you can opt Bot shell commands into Docker Sandboxes so each Bot gets a separate local microVM and private workspace. Setup, security boundaries, and current limitations are documented in [Docker Sandboxes integration](docs/DOCKER_SANDBOXES.md). The graphical desktop viewer remains Orgo-backed until the local GUI bridge is implemented.
 
 ## Development
 

@@ -9,6 +9,14 @@ const jobs = new Map<string, Cron>();
 let enqueueFn: ((botId: string, t: any) => void) | null = null;
 
 export type RoutineRunStatus = 'queued' | 'running' | 'waiting_approval' | 'completed' | 'failed';
+export interface RoutineRunRecord {
+  id: string;
+  routineId: string;
+  status: RoutineRunStatus;
+  startedAt: number;
+  finishedAt: number | null;
+  error: string | null;
+}
 
 export function initRoutines(enqueue: (botId: string, t: any) => void) {
   enqueueFn = enqueue;
@@ -21,7 +29,7 @@ export function scheduleRoutine(r: Pick<Routine, 'id' | 'botId' | 'name' | 'prom
   if (isEventSchedule(r.schedule)) { void setEventRoutineEnabled(r.id, true); return; }
   unscheduleRoutine(r.id);
   try {
-    const job = new Cron(r.schedule, { timezone: r.timezone || 'UTC', protect: true }, () => runRoutine(r.id));
+    const job = new Cron(r.schedule, { timezone: r.timezone || 'UTC', protect: true }, () => { runRoutine(r.id); });
     jobs.set(r.id, job);
   } catch (e) {
     console.warn('[routines] bad schedule', r.id, r.schedule, (e as Error).message);
@@ -60,8 +68,8 @@ export function setRoutineRunStatus(runId: string, status: RoutineRunStatus, err
     .run(status, finishedAt, error ? String(error).slice(0, 1000) : null, runId);
 }
 
-export function listRoutineRuns(routineId: string) {
+export function listRoutineRuns(routineId: string): RoutineRunRecord[] {
   return db.prepare(
     'SELECT id, routine_id AS routineId, status, started_at AS startedAt, finished_at AS finishedAt, error FROM routine_runs WHERE routine_id=? ORDER BY started_at DESC LIMIT 20',
-  ).all(routineId);
+  ).all(routineId) as RoutineRunRecord[];
 }

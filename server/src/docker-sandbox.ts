@@ -67,6 +67,11 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
     return { name, workspace };
   }
 
+  async function stop(botId: string): Promise<void> {
+    const name = dockerSandboxName(botId);
+    await runner(env.sbxCliPath, ['--no-input', 'stop', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
+  }
+
   return {
     async run(botId: string, command: string, timeoutSeconds = 120): Promise<{ exit_code: number; output: string }> {
       if (typeof command !== 'string' || !command.trim()) throw new Error('A non-empty shell command is required');
@@ -82,14 +87,15 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
         return { exit_code: code, output: String(error?.message ?? error).slice(-20000) };
       }
     },
-    async stop(botId: string): Promise<void> {
-      const name = dockerSandboxName(botId);
-      await runner(env.sbxCliPath, ['--no-input', 'stop', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
-    },
+    stop,
     async remove(botId: string): Promise<void> {
       const name = dockerSandboxName(botId);
-      try { await this.stop(botId); } catch { /* stop may report already stopped */ }
-      await runner(env.sbxCliPath, ['--no-input', 'rm', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
+      try { await stop(botId); } catch { /* stop may report already stopped */ }
+      try {
+        await runner(env.sbxCliPath, ['--no-input', 'rm', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
+      } catch (error: any) {
+        if (!/not found|does not exist|no sandbox/i.test(String(error?.message ?? error))) throw error;
+      }
     },
   };
 }

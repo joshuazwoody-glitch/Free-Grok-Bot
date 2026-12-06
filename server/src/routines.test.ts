@@ -27,7 +27,7 @@ test('routine run lifecycle records queued, running, approval wait, and completi
   setRoutineRunStatus('run-1','completed');
   const run = listRoutineRuns('routine-a')[0];
   assert.equal(run.status,'completed');
-  assert.ok(run.finishedAt >= now);
+  assert.ok(run.finishedAt !== null && run.finishedAt >= now);
   assert.equal(run.error,null);
 });
 

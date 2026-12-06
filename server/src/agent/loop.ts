@@ -12,13 +12,14 @@ import { maybeCompact, noteUsage } from './memory.js';
 import { activityFor, functionSchemas, humanizeSlug, policyFor, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
 import { BotQueue } from './bot-queue.js';
 import { getModelFallbackProviders, markModelProviderKeyResult, type ModelProviderConfig } from '../model-providers.js';
+import { setRoutineRunStatus } from '../routines.js';
 import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, sameApprovalActions } from './approval-batch.js';
 
 const xai = new OpenAI({ apiKey: env.xaiKey || 'not-configured', baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 
 export type Trigger =
   | { type: 'user'; text: string }
-  | { type: 'routine'; routineId: string; name: string; prompt: string }
+  | { type: 'routine'; routineId: string; runId: string; name: string; prompt: string }
   | { type: 'bot'; fromBotId: string; fromName: string; text: string; depth: number }
   | { type: 'system'; text: string }
   | { type: 'resume' };
@@ -30,6 +31,7 @@ interface PendingState {
   outputs: any[];
   approvalId: string;
   depth: number;
+  routineRunId?: string;
 }
 
 const MAX_STEPS = 60;
@@ -151,6 +153,9 @@ async function runTurn(botId: string, trigger: Trigger) {
   const ctrl = new AbortController();
   aborts.set(botId, ctrl);
   let depth = trigger.type === 'bot' ? trigger.depth : 0;
+  let routineRunId = trigger.type === 'routine' ? trigger.runId : undefined;
+  let routineRunStatus: 'completed' | 'failed' | 'waiting_approval' = 'completed';
+  let routineRunError: string | undefined;
 
   const ctx: ToolCtx = { userId, botId, enqueueBotMessage, depth };
   setLive(botId, { isRunning: true, activity: { kind: 'thinking', since: now() }, awaiting: null, startedAt: now() });
@@ -158,6 +163,11 @@ async function runTurn(botId: string, trigger: Trigger) {
   try {
     // A new user message supersedes any pending approval: deny it.
     const pendingRow = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as any;
+    if (trigger.type === 'resume' && pendingRow) {
+      const resumed = JSON.parse(pendingRow.state) as PendingState;
+      routineRunId = resumed.routineRunId;
+    }
+    if (routineRunId) setRoutineRunStatus(routineRunId, 'running');
     if (pendingRow && trigger.type !== 'resume') {
       const st = JSON.parse(pendingRow.state) as PendingState;
       await finishPending(ctx, st, 'denied-by-new-message');
@@ -167,7 +177,7 @@ async function runTurn(botId: string, trigger: Trigger) {
       const st = JSON.parse(pendingRow.state) as PendingState;
       depth = st.depth;
       const paused = await processCalls(ctx, st);
-      if (paused) return;
+      if (paused) { routineRunStatus = 'waiting_approval'; return; }
     } else {
       const item = triggerItem(trigger);
       if (item) appendHistory(botId, [item]);
@@ -195,16 +205,23 @@ async function runTurn(botId: string, trigger: Trigger) {
         outputs: [],
         approvalId: '',
         depth,
+        routineRunId,
       };
       const paused = await processCalls(ctx, st);
-      if (paused) return;
+      if (paused) { routineRunStatus = 'waiting_approval'; return; }
       if (st.outputs.some((o: any) => o.__endTurn)) break;
     }
   } catch (e: any) {
+    routineRunStatus = 'failed';
+    routineRunError = String(e?.message ?? e);
     const msg = ctrl.signal.aborted ? 'Stopped.' : `Something went wrong: ${e?.message ?? e}`;
     appendRow(botId, 'notice', { type: 'notice', text: msg, tone: ctrl.signal.aborted ? 'info' : 'error' });
     if (!ctrl.signal.aborted) console.error('[agent]', e);
   } finally {
+    if (routineRunId) {
+      try { setRoutineRunStatus(routineRunId, routineRunStatus, routineRunError); }
+      catch (error) { console.error('[routines] failed to finalize run history', routineRunId, error); }
+    }
     aborts.delete(botId);
     const stillPending = db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(botId);
     if (!stillPending) setLive(botId, { isRunning: false, activity: null, awaiting: null, startedAt: null });

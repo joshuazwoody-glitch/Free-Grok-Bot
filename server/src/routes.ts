@@ -13,7 +13,7 @@ import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer
 import { viewerCount } from './idle.js';
 import { orgo } from './orgo.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
-import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
+import { listRoutineRuns, runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
 import { deleteEventTrigger } from './triggers.js';
 import { dispatchRoomMessage } from './agent/rooms.js';
 import { voiceApi } from './voice.js';
@@ -308,6 +308,13 @@ api.get('/bots/:id/routines', (c) => {
   return b ? c.json({ routines: listRoutines(b.id) }) : c.json({ error: 'not found' }, 404);
 });
 
+api.get('/routines/:id/runs', (c) => {
+  const routine = db.prepare('SELECT r.id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?')
+    .get(c.req.param('id'), c.get('user').id) as { id: string } | undefined;
+  if (!routine) return c.json({ error: 'not found' }, 404);
+  return c.json({ runs: listRoutineRuns(routine.id) });
+});
+
 api.patch('/routines/:id', async (c) => {
   const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(c.req.param('id'), c.get('user').id) as any;
   if (!r) return c.json({ error: 'not found' }, 404);
@@ -322,8 +329,8 @@ api.patch('/routines/:id', async (c) => {
 api.post('/routines/:id/run', (c) => {
   const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(c.req.param('id'), c.get('user').id) as any;
   if (!r) return c.json({ error: 'not found' }, 404);
-  runRoutine(r.id);
-  return c.json({ ok: true });
+  const runId = runRoutine(r.id);
+  return c.json({ ok: true, runId });
 });
 
 api.delete('/routines/:id', async (c) => {

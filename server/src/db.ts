@@ -120,6 +120,16 @@ CREATE TABLE IF NOT EXISTS routines (
   last_run_at INTEGER,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS routine_runs (
+  id TEXT PRIMARY KEY,
+  routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'queued',
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  error TEXT
+);
+CREATE INDEX IF NOT EXISTS routine_runs_recent ON routine_runs(routine_id, started_at DESC);
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,

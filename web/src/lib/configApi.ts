@@ -29,6 +29,15 @@ export interface LibraryListing { status: 'ok' | 'asleep' | 'error'; path: strin
 export type ModelProviderId = 'ollama' | 'xai' | 'gemini' | 'openrouter' | 'deepseek' | 'openai' | 'groq' | 'cerebras' | 'together' | 'fireworks' | 'mistral' | 'perplexity' | 'deepinfra' | 'novita' | 'siliconflow' | 'hyperbolic' | 'sambanova' | 'nvidia' | 'cloudflare' | 'zai' | 'requesty' | 'github' | 'cohere' | 'moonshot' | 'qwen';
 export interface ModelProviderSettings { provider: ModelProviderId; model: string; keyConfigured: boolean; providers: { id: ModelProviderId; label: string; defaultModel: string }[]; savedKeys: { id: string; provider: ModelProviderId; model: string; maskedKey: string; enabled: boolean; cooldownUntil: number | null; failures: number }[] }
 
+export interface RoutineRun {
+  id: string;
+  routineId: string;
+  status: 'queued' | 'running' | 'waiting_approval' | 'completed' | 'failed';
+  startedAt: number;
+  finishedAt: number | null;
+  error: string | null;
+}
+
 export interface UpdateCheck { currentCommit: string; latestCommit: string; updateAvailable: boolean; branch: string; releaseNotes: string; checkedAt: string }
 
 export interface RuntimeDiagnostics {
@@ -82,6 +91,7 @@ export const configApi = {
 
   setRoutine: (id: string, enabled: boolean) => req<{ routine: Routine }>('PATCH', `/routines/${id}`, { enabled }),
   runRoutine: (id: string) => req<{ ok: true }>('POST', `/routines/${id}/run`),
+  routineRuns: (id: string) => req<{ runs: RoutineRun[] }>('GET', `/routines/${id}/runs`),
   deleteRoutine: (id: string) => req<{ ok: true }>('DELETE', `/routines/${id}`),
 
   tasks: () => req<{ tasks: Task[] }>('GET', '/tasks'),

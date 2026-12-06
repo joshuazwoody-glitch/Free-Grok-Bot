@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Bot, ComputerState, Routine } from '@shared/types';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { api, openPopup } from '../lib/api';
+import { configApi, type RoutineRun } from '../lib/configApi';
 import { prefGet, prefSet } from '../lib/prefs';
 import { botVars } from '../lib/colors';
 import { displayName, useSelectedBot, useStore } from '../store';
@@ -36,19 +37,46 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 
 function RoutineRow({ r }: { r: Routine }) {
   const [enabled, setEnabled] = useState(r.enabled);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [runs, setRuns] = useState<RoutineRun[] | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   useEffect(() => setEnabled(r.enabled), [r.enabled]);
   const toggle = async (v: boolean) => {
     setEnabled(v);
     try { await api.setRoutine(r.id, v); } catch { setEnabled(!v); }
   };
+  const showHistory = async () => {
+    const next = !historyOpen;
+    setHistoryOpen(next);
+    if (next && runs === null) {
+      try { setRuns((await configApi.routineRuns(r.id)).runs); }
+      catch (e) { setHistoryError((e as Error).message); }
+    }
+  };
   return (
-    <div className="panel-row panel-row--routine" title={r.prompt}>
-      <span className="panel-row__icon"><Icon name="clock" opacity={0.52} /></span>
-      <span className="panel-row__text">
-        <span className="panel-row__title">{r.name}</span>
-        <span className="panel-row__sub">{enabled ? r.description || r.schedule : 'Paused'}</span>
-      </span>
-      <Toggle on={enabled} onChange={toggle} label={`${r.name} ${enabled ? 'on' : 'off'}`} />
+    <div className="panel-row-wrap">
+      <div className="panel-row panel-row--routine" title={r.prompt}>
+        <span className="panel-row__icon"><Icon name="clock" opacity={0.52} /></span>
+        <span className="panel-row__text">
+          <span className="panel-row__title">{r.name}</span>
+          <span className="panel-row__sub">{enabled ? r.description || r.schedule : 'Paused'}</span>
+          <button type="button" className="link-btn link-btn--small" onClick={showHistory}>{historyOpen ? 'Hide run history' : 'Run history'}</button>
+        </span>
+        <Toggle on={enabled} onChange={toggle} label={`${r.name} ${enabled ? 'on' : 'off'}`} />
+      </div>
+      {historyOpen && (
+        <div className="panel-row__sub routine-history" aria-live="polite">
+          {historyError && <span>{historyError}</span>}
+          {runs && runs.length === 0 && <span>No runs recorded yet.</span>}
+          {runs?.map((run) => (
+            <div key={run.id}>
+              <strong>{run.status.replace('_', ' ')}</strong>
+              {' · '}{new Date(run.startedAt).toLocaleString()}
+              {run.error && <div>{run.error}</div>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

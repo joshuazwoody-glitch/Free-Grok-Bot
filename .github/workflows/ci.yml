@@ -37,6 +37,7 @@ jobs:
       - run: npm run test:tenant-boundaries -w server
       - run: npm run test:skills-context -w server
       - run: npm run test:model-providers -w server
+      - run: npm run test:docker-sandbox -w server
       - run: npm run test:alarms -w server
       - name: Typecheck
         run: npm run typecheck > typecheck.log 2>&1 || { cat typecheck.log; exit 1; }

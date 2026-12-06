@@ -61,6 +61,9 @@ export const env = {
   xaiModel: process.env.XAI_MODEL ?? 'grok-4.7',
   composioKey: process.env.COMPOSIO_API_KEY ?? '',
   orgoKey: process.env.ORGO_API_KEY ?? '',
+  /** Optional local Docker Sandboxes microVM for isolated per-Bot shell work. */
+  botShellRuntime: process.env.BOT_SHELL_RUNTIME === 'docker-sbx' ? 'docker-sbx' : 'orgo',
+  sbxCliPath: process.env.SBX_CLI_PATH ?? 'sbx',
   /** Orgo workspace that holds every user's box. */
   orgoWorkspaceId: process.env.ORGO_WORKSPACE_ID ?? '',
   /** Orgo box size for new users. */

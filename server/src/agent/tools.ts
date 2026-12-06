@@ -2,6 +2,8 @@ import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
 import { hub } from '../lib/hub.js';
 import { orgo } from '../orgo.js';
+import { env } from '../env.js';
+import { runInBotSandbox } from '../docker-sandbox.js';
 import { BOX_ROOT, chromeProfilePattern, screenFor } from '../computer.js';
 import { appendRow, getBotRow, listRoutines, toRoutine, describeCron } from '../store.js';
 import { executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
@@ -184,7 +186,10 @@ export const TOOLS: ToolDef[] = [
     activity: 'running_commands',
     label: 'Running commands',
     impl: async (a, ctx) => {
-      const r = await onScreen(ctx, (c, s) => orgo.bash(c, s, String(a.command), Math.min(Math.max(a.timeout_seconds ?? 120, 1), 290)));
+      const timeout = Math.min(Math.max(a.timeout_seconds ?? 120, 1), 290);
+      const r = env.botShellRuntime === 'docker-sbx'
+        ? await runInBotSandbox(ctx.botId, String(a.command), timeout)
+        : await onScreen(ctx, (c, s) => orgo.bash(c, s, String(a.command), timeout));
       const out = (r.output ?? '').slice(-20000);
       return { output: JSON.stringify({ exit_code: r.exit_code, output: out }), summary: `exit ${r.exit_code}` };
     },

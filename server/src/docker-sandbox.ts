@@ -69,7 +69,11 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
 
   async function stop(botId: string): Promise<void> {
     const name = dockerSandboxName(botId);
-    await runner(env.sbxCliPath, ['--no-input', 'stop', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
+    try {
+      await runner(env.sbxCliPath, ['--no-input', 'stop', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
+    } catch (error: any) {
+      if (!/not found|does not exist|no sandbox|already stopped/i.test(String(error?.message ?? error))) throw error;
+    }
   }
 
   return {

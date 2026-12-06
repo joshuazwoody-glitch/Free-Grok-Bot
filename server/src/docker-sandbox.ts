@@ -43,11 +43,13 @@ const defaultRunner: Runner = async (file, args, options) => {
  */
 export function createDockerSandboxRuntime(runner: Runner = defaultRunner, workspaceRoot?: string) {
   const creating = new Map<string, Promise<void>>();
+  const ready = new Set<string>();
 
   async function ensure(botId: string): Promise<{ name: string; workspace: string }> {
     const name = dockerSandboxName(botId);
     const workspace = botSandboxWorkspace(botId, workspaceRoot);
     await fs.mkdir(workspace, { recursive: true });
+    if (ready.has(name)) return { name, workspace };
     let pending = creating.get(name);
     if (!pending) {
       pending = (async () => {
@@ -55,9 +57,11 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
           await runner(env.sbxCliPath, ['--no-input', 'create', '--name', name, 'shell', workspace], {
             timeout: 180_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
           });
+          ready.add(name);
         } catch (error: any) {
           // A previous server process may already have created this deterministic Bot sandbox.
           if (!/already exists|already created|name.*in use/i.test(String(error?.message ?? error))) throw error;
+          ready.add(name);
         }
       })();
       creating.set(name, pending);

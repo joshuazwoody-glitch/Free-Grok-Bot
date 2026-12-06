@@ -13,7 +13,7 @@ import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer
 import { viewerCount } from './idle.js';
 import { orgo } from './orgo.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
-import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
+import { listRoutineRuns, runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
 import { deleteEventTrigger } from './triggers.js';
 import { dispatchRoomMessage } from './agent/rooms.js';
 import { voiceApi } from './voice.js';
@@ -306,6 +306,13 @@ api.post('/bots/:id/cards/:seq/dismiss', (c) => {
 api.get('/bots/:id/routines', (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   return b ? c.json({ routines: listRoutines(b.id) }) : c.json({ error: 'not found' }, 404);
+});
+
+api.get('/routines/:id/runs', (c) => {
+  const routine = db.prepare('SELECT r.id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?')
+    .get(c.req.param('id'), c.get('user').id) as { id: string } | undefined;
+  if (!routine) return c.json({ error: 'not found' }, 404);
+  return c.json({ runs: listRoutineRuns(routine.id) });
 });
 
 api.patch('/routines/:id', async (c) => {

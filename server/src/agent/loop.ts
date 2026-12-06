@@ -218,7 +218,10 @@ async function runTurn(botId: string, trigger: Trigger) {
     appendRow(botId, 'notice', { type: 'notice', text: msg, tone: ctrl.signal.aborted ? 'info' : 'error' });
     if (!ctrl.signal.aborted) console.error('[agent]', e);
   } finally {
-    if (routineRunId) setRoutineRunStatus(routineRunId, routineRunStatus, routineRunError);
+    if (routineRunId) {
+      try { setRoutineRunStatus(routineRunId, routineRunStatus, routineRunError); }
+      catch (error) { console.error('[routines] failed to finalize run history', routineRunId, error); }
+    }
     aborts.delete(botId);
     const stillPending = db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(botId);
     if (!stillPending) setLive(botId, { isRunning: false, activity: null, awaiting: null, startedAt: null });

@@ -1,19 +1,19 @@
 # Architecture
 
-Orgo Teammates is a web app (`web/`) plus a Node server (`server/`) that runs every Bot's agent loop. The model is Grok 4.7 through the xAI Responses API. Each user's Bots act on one Orgo cloud computer and use apps connected through Composio.
+Free-Grok-Bot is a web app (`web/`) plus a Node server (`server/`) that runs every Bot's agent loop. The default model can be local Ollama without an API key; cloud providers (including Grok/xAI, Gemini, OpenAI-compatible providers, and others) can be selected in Settings with encrypted key storage and an optional fallback-key pool. Each Bot has its own Orgo computer record and viewer target. When `BOT_SHELL_RUNTIME=docker-sbx` is enabled, shell execution is additionally isolated in a dedicated local Docker Sandbox microVM per Bot. The Docker Sandbox integration currently isolates shell execution only; the graphical desktop/viewer remains Orgo-backed.
 
 ## Components
 
 | Piece | Where | What it does |
 |---|---|---|
 | API + realtime | `server/src/routes*.ts`, `lib/hub.ts` | JSON over HTTP, plus one Server-Sent Events stream per user (`GET /api/events`) carrying row updates, live state, roster changes and computer state |
-| Agent loop | `server/src/agent/loop.ts` | Per-Bot serial queue. Each turn builds the system prompt and history, streams `grok-4.7` with function tools plus server-side `web_search`/`x_search`, runs tool calls, and repeats until the model answers |
+| Agent loop | `server/src/agent/loop.ts` | Per-Bot serial queue. Each turn builds the system prompt and history, selects a configured provider with fallback keys, streams model output with function tools, runs tool calls, and repeats until the model answers. Native xAI web/X search tools are available only on the xAI path. |
 | Tools | `server/src/agent/tools.ts` | Computer use (`computer_*`, `open_browser`, `shell`, `save_file`), memory (`remember`/`recall`), routines (cron and app events), tasks, `send_to_bot`, subagents, group chats, `ask_user`, `request_app_connection`, `stay_silent`, plus Composio's meta tools for 1,000+ apps |
 | Memory | `server/src/agent/memory.ts`, `agent/prompt.ts` | Compacts long histories with xAI `POST /v1/responses/compact` (falls back to a summary). Consolidates durable facts after a chat goes idle. Keeps a bounded memory section in the prompt |
-| Computers | `server/src/computer.ts`, `orgo.ts`, `idle.ts` | One Orgo Linux VM per user, with one Orgo *screen* (a separate X display with its own desktop) per Bot, up to 4, leased least-recently-used among idle Bots. Auto-suspends after 20 idle minutes and wakes on the next computer action |
+| Computers | `server/src/computer.ts`, `orgo.ts`, `idle.ts`, `docker-sandbox.ts` | One persistent Orgo computer record and viewer target per Bot, with Bot-scoped browser profile paths. Optional Docker Sandbox runtime creates one local microVM and workspace per Bot for shell commands. The local microVM does not yet provide the graphical desktop/viewer. Orgo capacity is enforced per user; idle suspension wakes on the next computer action. |
 | Viewer | `server/src/vnc.ts` | WebSocket relay between the browser (noVNC) and Orgo's websockify. The server completes VNC auth upstream, so the VM password, which is root-equivalent, never reaches the browser. It then offers the browser an unauthenticated RFB session. In *watch* mode, keyboard, pointer and clipboard messages are dropped on the server |
 | Apps | `server/src/composio.ts`, `triggers.ts` | Catalog (`/api/v3.1/toolkits`), per-user sessions, connect links, tool execution, and triggers (realtime subscription) for event routines. Sign-in uses a Composio-managed Gmail connection and reads the profile email |
-| Scheduling | `server/src/routines.ts`, `proactive.ts` | Cron routines (croner), event routines, and proactive check-ins for the primary Bot |
+| Scheduling | `server/src/routines.ts`, `proactive.ts` | Cron routines (croner), event routines, and proactive check-ins for the primary Bot. Each run is persisted with queued/running/waiting-approval/completed/failed status; the most recent 20 runs are available from the routine Activity row. |
 | Voice | `server/src/voice.ts`, `web/src/voice/*` | Mints short-lived xAI realtime client secrets. The browser connects to `wss://api.x.ai/v1/realtime` directly. A small voice agent relays real work to the Bot's text loop (`hand_off_task`) and speaks the result. Also proxies TTS (preview) and STT (dictation) |
 | UI | `web/src` | React + zustand. Sidebar, chat, details panel (activity, tasks, library), modals, settings, viewer, voice call bar |
 
@@ -84,6 +84,8 @@ Connection settings are in [`.env.example`](../.env.example). Tuning knobs, all 
 Each variable was called `GROKBOT_*` before the rename; the old names are still read as a fallback.
 
 ## External services
+
+Model provider keys are stored encrypted in SQLite using the local session secret and are never returned by the public settings API. Ollama is the zero-key local inference option; cloud provider keys are optional and may incur provider charges. Docker Sandboxes local execution requires Docker's `sbx` CLI and Windows Hypervisor Platform on supported Windows 11 systems. The graphical computer backend still uses Orgo; local microVM shell isolation is not a full local GUI replacement.
 
 | Service | Used for | Notes |
 |---|---|---|

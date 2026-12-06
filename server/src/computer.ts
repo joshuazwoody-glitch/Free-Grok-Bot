@@ -4,6 +4,7 @@ import { hub } from './lib/hub.js';
 import { orgo, OrgoError } from './orgo.js';
 import type { ComputerState } from './types.js';
 import { reserveBotComputerSlot } from './computer-capacity.js';
+import { removeBotSandbox, stopBotSandbox } from './docker-sandbox.js';
 
 /**
  * Each autonomous Bot owns one persistent Orgo Linux computer. The old per-user
@@ -203,6 +204,9 @@ export async function deleteBotComputer(userId: string, botId: string): Promise<
     await botInflight.get(botId)?.catch(() => {});
     await botSuspending.get(botId)?.catch(() => {});
     const state = botComputerState(userId, botId);
+    if (env.botShellRuntime === 'docker-sbx') {
+      await removeBotSandbox(botId);
+    }
     if (state?.orgoId) {
       try {
         await orgo.deleteComputer(state.orgoId);
@@ -224,6 +228,10 @@ export function suspendBotComputer(userId: string, botId: string, reason = 'manu
   if (existing) return existing;
   const p = (async () => {
     const state = botComputerState(userId, botId);
+    if (env.botShellRuntime === 'docker-sbx') {
+      await stopBotSandbox(botId);
+      return;
+    }
     if (!state?.orgoId) return;
     console.log(`[computer] suspend bot=${botId} computer=${state.orgoId} reason=${reason}`);
     setBotStatus(userId, botId, 'suspending');

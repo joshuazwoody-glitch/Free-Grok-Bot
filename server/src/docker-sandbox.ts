@@ -1,4 +1,5 @@
 import { execFile as nodeExecFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -10,7 +11,8 @@ const SAFE_BOT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export function dockerSandboxName(botId: string): string {
   if (!SAFE_BOT_ID.test(botId)) throw new Error('Invalid Bot ID for local sandbox');
   const safe = botId.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  return `fgb-${safe}`.slice(0, 63).replace(/-+$/g, '');
+  const suffix = createHash('sha256').update(botId).digest('hex').slice(0, 12);
+  return `fgb-${safe.slice(0, 42)}-${suffix}`;
 }
 
 export function botSandboxWorkspace(botId: string, root = path.resolve(path.dirname(env.dbPath), 'bot-workspaces')): string {

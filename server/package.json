@@ -18,7 +18,8 @@
     "test:policy": "node --import tsx --test src/agent/native-policy.test.ts",
     "test:approval-batch": "node --import tsx --test src/agent/approval-batch.test.ts",
     "test:model-providers": "node --import tsx --test src/model-providers.test.ts",
-    "test:alarms": "node --import tsx --test src/alarms.test.ts"
+    "test:alarms": "node --import tsx --test src/alarms.test.ts",
+    "test:docker-sandbox": "node --import tsx --test src/docker-sandbox.test.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",

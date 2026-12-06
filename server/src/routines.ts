@@ -1,11 +1,14 @@
 import { Cron } from 'croner';
 import { db, now } from './db.js';
+import { newId } from './lib/ids.js';
 import { appendRow } from './store.js';
 import type { Routine } from './types.js';
 import { isEventSchedule, setEventRoutineEnabled } from './triggers.js';
 
 const jobs = new Map<string, Cron>();
 let enqueueFn: ((botId: string, t: any) => void) | null = null;
+
+export type RoutineRunStatus = 'queued' | 'running' | 'waiting_approval' | 'completed' | 'failed';
 
 export function initRoutines(enqueue: (botId: string, t: any) => void) {
   enqueueFn = enqueue;
@@ -32,10 +35,33 @@ export function unscheduleRoutine(id: string) {
   jobs.delete(id);
 }
 
+/** Persist a run before enqueueing so a restart never makes a run invisible. */
 export function runRoutine(id: string) {
-  const r = db.prepare('SELECT * FROM routines WHERE id=?').get(id) as any;
-  if (!r || !enqueueFn) return;
-  db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(now(), id);
+  const r = db.prepare('SELECT * FROM routines WHERE id=? AND enabled=1').get(id) as any;
+  if (!r || !enqueueFn) return null;
+  const runId = newId('run');
+  const startedAt = now();
+  db.prepare('INSERT INTO routine_runs(id,routine_id,bot_id,status,started_at) VALUES (?,?,?,'queued',?)')
+    .run(runId, id, r.bot_id, startedAt);
+  db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(startedAt, id);
   appendRow(r.bot_id, 'event', { type: 'event', event: 'routine-run', text: `Running routine: ${r.name}`, ref: id });
-  enqueueFn(r.bot_id, { type: 'routine', routineId: id, name: r.name, prompt: r.prompt });
+  try {
+    enqueueFn(r.bot_id, { type: 'routine', routineId: id, runId, name: r.name, prompt: r.prompt });
+    return runId;
+  } catch (error: any) {
+    setRoutineRunStatus(runId, 'failed', String(error?.message ?? error));
+    throw error;
+  }
+}
+
+export function setRoutineRunStatus(runId: string, status: RoutineRunStatus, error?: string) {
+  const finishedAt = status === 'completed' || status === 'failed' ? now() : null;
+  db.prepare('UPDATE routine_runs SET status=?, finished_at=?, error=? WHERE id=?')
+    .run(status, finishedAt, error ? String(error).slice(0, 1000) : null, runId);
+}
+
+export function listRoutineRuns(routineId: string) {
+  return db.prepare(
+    'SELECT id, routine_id AS routineId, status, started_at AS startedAt, finished_at AS finishedAt, error FROM routine_runs WHERE routine_id=? ORDER BY started_at DESC LIMIT 20',
+  ).all(routineId);
 }

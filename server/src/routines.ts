@@ -37,7 +37,7 @@ export function unscheduleRoutine(id: string) {
 
 /** Persist a run before enqueueing so a restart never makes a run invisible. */
 export function runRoutine(id: string) {
-  const r = db.prepare('SELECT * FROM routines WHERE id=? AND enabled=1').get(id) as any;
+  const r = db.prepare('SELECT * FROM routines WHERE id=?').get(id) as any;
   if (!r || !enqueueFn) return null;
   const runId = newId('run');
   const startedAt = now();

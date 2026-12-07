@@ -1,73 +1,93 @@
-# Docker Sandboxes microVM runtime
+# Local Bot computers with Docker Sandboxes
 
-Free-Grok-Bot runs each Bot's **shell tool** inside a dedicated local Docker Sandbox microVM by default. This adapts the central idea in NetworkChuck's Docker Sandboxes walkthrough: give each agent its own kernel, filesystem, Docker daemon, and network boundary instead of sharing one host process environment.
+Free Grok Bot uses Docker Sandboxes as its default computer runtime. Every Bot receives a distinct local microVM and a separate host workspace. The local computer includes a virtual XFCE desktop, Chromium, screenshot capture, mouse/keyboard control, shell access, browser profile persistence, Library files, and the authenticated noVNC viewer.
 
-## Current integration boundary
+This local runtime does not use Orgo. Orgo is retained only as an explicit legacy/cloud compatibility option.
 
-- One deterministic Docker Sandbox name per Bot.
-- One distinct host workspace directory per Bot under `data/bot-workspaces/<bot-id>`.
-- The sandbox mounts only that Bot's workspace; it does not mount the repository, the user's home directory, or another Bot's workspace.
-- Shell commands run through `sbx exec`, not through the host shell.
-- The sandbox is stopped when the Bot computer is suspended and removed when the Bot is deleted.
-- This integration currently covers the Bot's **shell tool only**. The graphical desktop, screenshots, mouse/keyboard control, and browser viewer still use the existing Orgo desktop backend. This is a local-first shell runtime, not yet a complete local graphical computer.
+## What is isolated per Bot
+
+- A deterministic sandbox name derived from the Bot ID.
+- A dedicated host workspace under `data/bot-workspaces/<bot-id>`, mounted into only that Bot's microVM.
+- A separate Chromium user-data directory at `.free-grok-bot/browser/profiles/<bot-id>` inside the workspace.
+- A persistent desktop and VNC/websockify services inside the microVM.
+- A Library directory at `.free-grok-bot/files` inside the workspace. The server exposes only regular files/directories from that Bot's workspace, rejects path traversal and symlinks, and streams downloads without routing through Orgo.
+- A distinct loopback-only host port for the viewer. The browser connects to the app's authenticated WebSocket relay; the VNC password remains server-side and is not sent to the browser.
+
+The local desktop is created on first computer use. The first run installs desktop packages inside that Bot's sandbox. Later runs reuse the VM and its workspace; a stopped sandbox is started automatically.
 
 ## Windows 11 setup
 
-Docker documents local Sandboxes for Windows 11 on 64-bit Intel/AMD systems. Local execution requires Windows Hypervisor Platform and a Docker account sign-in. Docker Desktop and Docker Engine are not required by the `sbx` CLI.
+Supported local Sandboxes require a 64-bit Windows 11 machine, Windows Hypervisor Platform, and Docker's local `sbx` CLI. Docker Desktop and Docker Engine are not required by the Sandboxes CLI. A Docker sign-in is required; this is separate from using Docker's billed cloud sandbox service.
 
-1. Run `installer.bat`. It offers to install Docker's `sbx` CLI and, if needed, asks before enabling Windows Hypervisor Platform. Enabling the Windows feature opens a Windows administrator/UAC prompt and may require a restart. The installer does not change an existing Docker network policy.
-
-   If you skipped either prompt, install the CLI with `winget install -h Docker.sbx` and enable the Windows feature from an elevated PowerShell window:
-
-   ```powershell
-   Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All
-   ```
-
-2. Open a new terminal and verify/sign in:
+1. Extract the Windows ZIP and run `installer.bat`. It offers to install Docker's `sbx` CLI and, if needed, asks before opening the administrator/UAC prompt to enable Windows Hypervisor Platform. A restart may be required.
+2. Open a new terminal and check/sign in:
 
    ```powershell
    sbx version
    sbx login
    ```
 
-4. Inspect the current network policy:
+3. Inspect the existing network policy:
 
    ```powershell
    sbx policy ls
    ```
 
-   If you have not initialized a policy, choose a preset deliberately. Docker's Balanced preset is a reasonable starting point for development; do not replace an existing organization or personal policy without reviewing it.
+   Do not overwrite an existing policy without reviewing it. Sandboxes use Docker's local network policy; Free Grok Bot does not silently broaden it.
 
-5. In Free-Grok-Bot's `.env`, opt the shell tool into this runtime:
+4. Start Free Grok Bot with the default local settings. The sample `.env.example` already sets:
 
    ```env
+   MODEL_PROVIDER=ollama
+   OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+   OLLAMA_MODEL=qwen3:4b
    BOT_SHELL_RUNTIME=docker-sbx
    SBX_CLI_PATH=sbx
    ```
 
-6. Restart Free-Grok-Bot. The first Bot shell command creates that Bot's sandbox and workspace. Later commands reuse the same named sandbox.
+5. Install Ollama separately and pull the default model:
 
-## Lifecycle commands
+   ```powershell
+   ollama pull qwen3:4b
+   ```
 
-The application uses the documented `sbx create`, `sbx exec`, `sbx stop`, and `sbx rm` commands. To explicitly return shell execution to the Orgo cloud computer, set `BOT_SHELL_RUNTIME=orgo` in `.env` and restart the app. This may use a paid cloud service depending on your account.
+   The app can start without Ollama, but model responses require a reachable local model or an optional hosted provider configured in Settings.
 
-To inspect sandboxes manually:
+6. Open the app and wake a Bot's computer. Its first desktop setup installs `xvfb`, `xfce4`, `x11vnc`, `websockify`, `xdotool`, `scrot`, `dbus-x11`, and `chromium` inside that Bot's sandbox.
+
+## Lifecycle and port forwarding
+
+The server uses the documented `sbx create`, `sbx start`, `sbx exec`, `sbx port publish`, `sbx port ls`, `sbx stop`, and `sbx rm` commands.
+
+- Suspending a Bot stops only its sandbox. Waking it starts the same sandbox and preserves its installed packages, browser profile, and workspace.
+- Deleting a Bot removes only that Bot's sandbox and workspace record; other Bots' sandboxes are untouched.
+- The viewer publishes guest port 6080 using Docker's OS-assigned host port. The default local mapping is loopback-only (`127.0.0.1`); the server refuses mappings that are not explicitly loopback.
+- The app server proxies viewer traffic and enforces the existing signed-in user, Bot ownership, WebSocket Origin, and watch/control policy checks.
+
+To inspect local computers:
 
 ```powershell
 sbx ls
-sbx policy ls
+sbx port ls <sandbox-name>
 ```
+
+To opt back into the optional Orgo cloud backend for newly created Bot computers, set `BOT_SHELL_RUNTIME=orgo` before creating those computers. This may require an Orgo account/key and may incur charges. Existing Bot computer records retain their saved runtime.
+
+## Free-mode boundaries
+
+- Local model inference uses Ollama and does not require an API key. The local model's capability and speed depend on the model and your hardware; it is not the hosted Grok model.
+- Bot memory, chat history, delegation, groups, local routines, desktop, browser, shell, screenshots, and Library files run locally.
+- App connectors through Composio require an optional Composio key and the relevant third-party account/OAuth authorization; external plans and quotas still apply.
+- Full-duplex realtime voice currently uses the optional xAI Realtime API. Composer dictation can use local Whisper after running `scripts/setup-whisper.ps1`; local full-duplex voice parity is still future work.
+- xAI-specific web/X search features are only available on the xAI provider path. With a local model, use the local browser or a separately configured search connector.
+
+“Free local mode” means no paid model API, Orgo computer, or subscription is required for the local core. It still requires your own PC, network access for setup/downloads, and Docker's local sandbox sign-in.
 
 ## Security and data notes
 
-- Docker's microVM is the isolation boundary; the workspace directory is the intentional shared bridge between the host and that Bot.
-- A Bot can modify everything inside its own writable workspace. Keep each Bot's workspace separate and do not point multiple Bots at the same directory.
-- Network access is governed by Docker Sandbox policy. The app does not silently widen the global allow list.
-- Docker's local sandbox CLI requires signing in to Docker. Local sandbox execution is distinct from Docker's separately billed cloud sandboxes.
-- Provider model inference is still performed by Free-Grok-Bot's selected model provider (for example, local Ollama); this setting does not provide an AI model or make hosted inference free.
-- Docker's credential proxy and kit credential features are not automatically wired to Free-Grok-Bot's model credentials by this integration.
-- Never mount the app's `.env`, database, session secret, home directory, or another Bot's workspace into an agent sandbox.
-
-## Known remaining work
-
-A complete local-computer backend still needs a dedicated GUI/display bridge, screenshot capture, browser profile support, and viewer lifecycle integration inside each microVM. Until those pieces and Windows end-to-end tests are complete, keep Orgo configured for graphical computer use. This opt-in integration is a first safe step for isolated shell execution, not a claim that every Bot already has a fully local desktop.
+- The server listens on loopback by default. Do not expose it to your LAN or the public internet without separately configuring and reviewing authentication, HTTPS, allowed origins, and access controls.
+- The microVM is the execution boundary. The only intentional host bridge is the Bot's unique workspace.
+- Never mount the app's `.env`, SQLite database, session secret, your home directory, or another Bot's workspace into a sandbox.
+- The viewer port is published to loopback and is not linked directly from the browser; viewer authentication and watch-mode filtering remain in the server relay.
+- A Bot can modify its own workspace. Do not put personal secrets or unrelated files in a Bot workspace.
+- Network access is governed by Docker Sandbox policy. Review outbound access and any changes yourself.

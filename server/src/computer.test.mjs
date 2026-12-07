@@ -54,8 +54,8 @@ test('each Bot receives its own computer and viewer target; legacy shared VM is 
   assert.equal(create.mock.callCount(), 2);
   assert.equal(botComputerState('user-isolation', 'bot-alpha').orgoId, alpha);
   assert.equal(botComputerState('user-isolation', 'bot-beta').orgoId, beta);
-  assert.deepEqual(await screenFor('user-isolation', 'bot-alpha'), { computerId: alpha, screenId: 'default' });
-  assert.deepEqual(await screenFor('user-isolation', 'bot-beta'), { computerId: beta, screenId: 'default' });
+  assert.deepEqual(await screenFor('user-isolation', 'bot-alpha'), { computerId: alpha, screenId: 'default', runtime: 'orgo' });
+  assert.deepEqual(await screenFor('user-isolation', 'bot-beta'), { computerId: beta, screenId: 'default', runtime: 'orgo' });
   assert.equal(db.prepare('SELECT orgo_id FROM computers WHERE user_id=?').get('user-isolation').orgo_id, 'legacy-shared-pc');
 });
 
@@ -105,7 +105,7 @@ test('successful provider deletion removes only the selected Bot computer record
 
 test('browser cleanup is scoped to one validated Bot profile and safely quoted', () => {
   const command = botBrowserCleanupCommand('bot-alpha', true);
-  assert.ok(command.includes('profile[s]/bot-alpha'));
+  assert.ok(command.includes('user-data-dir=/root/teammates/profiles/bot-alpha'));
   assert.ok(command.includes("'/root/teammates/profiles/bot-alpha'/Singleton*"));
   assert.equal(command.includes('bot-beta'), false);
   assert.throws(() => botBrowserCleanupCommand("bot-alpha'; touch /tmp/owned; echo '", true), /Invalid Bot ID/);

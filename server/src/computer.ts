@@ -26,16 +26,17 @@ export const BOX_ROOT = '/root/teammates';
  * pgrep/pkill pattern for a bot's Chrome processes, whichever box root they were started under.
  * "profile[s]" keeps the pattern from matching the shell command that contains it.
  */
-export const chromeProfilePattern = (botId: string) => `user-data-dir=.*/profile[s]/${botId}`;
+export const chromeProfilePattern = (botId: string, root = BOX_ROOT) => `user-data-dir=.*/profile[s]/${botId}`;
 const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
 export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = false): string {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(botId)) throw new Error('Invalid Bot ID for browser cleanup');
-  const profile = `${BOX_ROOT}/profiles/${botId}`;
+  const profileRoot = state?.runtime === 'docker-sbx' ? '/tmp/teammates' : BOX_ROOT;
+  const profile = `${profileRoot}/profiles/${botId}`;
   const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}/Singleton*` : '';
   return [
     'set -e',
-    `pkill -f -- ${shellQuote(chromeProfilePattern(botId))} >/dev/null 2>&1 || true`,
+    `pkill -f -- ${shellQuote(chromeProfilePattern(botId, profileRoot))} >/dev/null 2>&1 || true`,
     cleanupLocks,
     'echo __BOT_BROWSER_CLEANUP_COMPLETE__',
   ].filter(Boolean).join('; ');

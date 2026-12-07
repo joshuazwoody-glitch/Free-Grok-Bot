@@ -96,6 +96,39 @@ with a clean data folder. Keep this backup private because .env may contain API 
   Remove-Item -LiteralPath $TargetRoot -Recurse -Force
 }
 
+Write-Step 'Finding older extracted installs and preserving their user data'
+$searchRoots = @(
+  (Join-Path $env:USERPROFILE 'Downloads'),
+  (Join-Path $env:USERPROFILE 'Desktop'),
+  (Join-Path $env:USERPROFILE 'Documents'),
+  (Join-Path $env:LOCALAPPDATA 'Programs')
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+
+$legacyIndex = 0
+foreach ($searchRoot in $searchRoots) {
+  $folders = Get-ChildItem -LiteralPath $searchRoot -Directory -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '(?i)free[\s_-]*grok[\s_-]*bot|local[\s_-]*grokbot|orgo[\s_-]*teammates|grokbot' }
+  foreach ($folder in $folders) {
+    $legacyPath = [IO.Path]::GetFullPath($folder.FullName).TrimEnd('\')
+    if ($legacyPath -ieq $SourceRoot.TrimEnd('\') -or $legacyPath -ieq $TargetRoot.TrimEnd('\')) { continue }
+    if (-not (Test-Path -LiteralPath (Join-Path $legacyPath 'package.json'))) { continue }
+    $package = $null
+    try { $package = Get-Content -LiteralPath (Join-Path $legacyPath 'package.json') -Raw | ConvertFrom-Json } catch { continue }
+    if ($package.name -ne 'orgo-teammates' -or -not (Test-Path -LiteralPath (Join-Path $legacyPath 'server'))) { continue }
+
+    $legacyIndex++
+    $safeName = ($folder.Name -replace '[^A-Za-z0-9._-]', '_')
+    $legacyBackup = Join-Path $BackupRoot ("legacy-{0}-{1}" -f $legacyIndex, $safeName)
+    Copy-BackupItem -Source (Join-Path $legacyPath '.env') -Destination (Join-Path $legacyBackup '.env')
+    Copy-BackupItem -Source (Join-Path $legacyPath 'data') -Destination (Join-Path $legacyBackup 'data')
+    Copy-BackupItem -Source (Join-Path $legacyPath '.runtime') -Destination (Join-Path $legacyBackup '.runtime')
+    Write-Host "Preserved user data from old installation: $legacyPath"
+  }
+}
+if ($legacyIndex -eq 0) {
+  Write-Host 'No additional old extracted installations were found in Downloads, Desktop, Documents, or Programs.'
+}
+
 Write-Step 'Installing the new version into one stable Windows location'
 New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null
 $copyArgs = @(

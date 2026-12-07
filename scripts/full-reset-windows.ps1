@@ -136,7 +136,7 @@ foreach ($searchRoot in $searchRoots) {
     if (-not (Test-Path -LiteralPath (Join-Path $legacyPath 'package.json'))) { continue }
     $package = $null
     try { $package = Get-Content -LiteralPath (Join-Path $legacyPath 'package.json') -Raw | ConvertFrom-Json } catch { continue }
-    if ($package.name -ne 'orgo-teammates' -or -not (Test-Path -LiteralPath (Join-Path $legacyPath 'server'))) { continue }
+    if ($package.name -notmatch '(?i)orgo-teammates|local-grokbot|free-grok-bot' -or -not (Test-Path -LiteralPath (Join-Path $legacyPath 'server'))) { continue }
 
     $legacyIndex++
     $safeName = ($folder.Name -replace '[^A-Za-z0-9._-]', '_')

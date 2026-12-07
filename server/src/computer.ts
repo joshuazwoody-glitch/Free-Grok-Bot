@@ -4,7 +4,8 @@ import { hub } from './lib/hub.js';
 import { orgo, OrgoError } from './orgo.js';
 import type { ComputerState } from './types.js';
 import { reserveBotComputerSlot } from './computer-capacity.js';
-import { removeBotSandbox, stopBotSandbox } from './docker-sandbox.js';
+import { removeBotSandbox, runInBotSandbox, stopBotSandbox } from './docker-sandbox.js';
+import { ensureLocalBotDesktop, localDesktopPassword } from './local-desktop.js';
 
 /**
  * Each autonomous Bot owns one persistent Orgo Linux computer. The old per-user
@@ -43,9 +44,17 @@ export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = fa
 /** Close only this Bot's Chrome processes; the dedicated VM and profile data remain intact. */
 export async function terminateBotBrowser(userId: string, botId: string, clearSingletonLocks = false): Promise<void> {
   const state = botComputerState(userId, botId);
-  if (!state?.orgoId || state.status !== 'running') return;
+  if (!state || state.status !== 'running') return;
   const command = botBrowserCleanupCommand(botId, clearSingletonLocks);
   try {
+    if (state.runtime === 'docker-sbx') {
+      const result = await runInBotSandbox(botId, command, 30);
+      if (result.exit_code !== 0 || !result.output.includes('__BOT_BROWSER_CLEANUP_COMPLETE__')) {
+        throw new Error(result.output || 'Browser cleanup did not complete successfully.');
+      }
+      return;
+    }
+    if (!state.orgoId) return;
     const result = await orgo.bash(state.orgoId, 'default', command, 30);
     if (!result.success || result.exit_code !== 0 || !result.output.includes('__BOT_BROWSER_CLEANUP_COMPLETE__')) {
       throw new Error(result.output || 'Browser cleanup did not complete successfully.');
@@ -65,19 +74,22 @@ export async function terminateBotBrowser(userId: string, botId: string, clearSi
 export interface BotComputerState {
   botId: string;
   orgoId: string | null;
+  runtime: 'orgo' | 'docker-sbx';
+  sandboxName: string | null;
+  desktopPort: number | null;
   status: ComputerState['status'];
   error: string | null;
 }
 
 export function botComputerState(userId: string, botId: string): BotComputerState | null {
-  const r = db.prepare('SELECT bot_id, orgo_id, status, error FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
-  return r ? { botId: r.bot_id, orgoId: r.orgo_id, status: r.status, error: r.error } : null;
+  const r = db.prepare('SELECT bot_id, orgo_id, runtime, sandbox_name, desktop_port, status, error FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
+  return r ? { botId: r.bot_id, orgoId: r.orgo_id, runtime: r.runtime, sandboxName: r.sandbox_name, desktopPort: r.desktop_port, status: r.status, error: r.error } : null;
 }
 
 /** Aggregate Bot-owned computers for the existing global viewer/status store. */
 export function computerState(userId: string): ComputerState {
-  const bots = (db.prepare('SELECT bot_id, orgo_id, status, error FROM bot_computers WHERE user_id=? ORDER BY bot_id').all(userId) as any[])
-    .map((r) => ({ botId: r.bot_id, orgoId: r.orgo_id, status: r.status, error: r.error })) as BotComputerState[];
+  const bots = (db.prepare('SELECT bot_id, orgo_id, runtime, sandbox_name, desktop_port, status, error FROM bot_computers WHERE user_id=? ORDER BY bot_id').all(userId) as any[])
+    .map((r) => ({ botId: r.bot_id, orgoId: r.orgo_id, runtime: r.runtime, sandboxName: r.sandbox_name, desktopPort: r.desktop_port, status: r.status, error: r.error })) as BotComputerState[];
   const priority: ComputerState['status'][] = ['creating', 'starting', 'resuming', 'suspending', 'running', 'error', 'stopped', 'suspended', 'absent'];
   const status = priority.find((s) => bots.some((b) => b.status === s)) ?? 'absent';
   const errors = bots.filter((b) => b.error).map((b) => b.error);
@@ -85,7 +97,7 @@ export function computerState(userId: string): ComputerState {
     status,
     orgoId: null,
     error: errors.length ? errors.join('; ').slice(0, 500) : null,
-    screens: bots.filter((b) => b.orgoId).map((b) => ({ botId: b.botId, screenId: 'default' })),
+    screens: bots.filter((b) => b.orgoId || b.sandboxName).map((b) => ({ botId: b.botId, screenId: 'default' })),
     bots,
   };
 }
@@ -118,7 +130,7 @@ function botRowFor(userId: string, botId: string) {
   let row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
   if (!row) {
     // INSERT OR IGNORE handles two processes racing to create the same Bot's initial row.
-    db.prepare("INSERT OR IGNORE INTO bot_computers(bot_id,user_id,status,updated_at) VALUES (?,?,'absent',?)").run(botId, userId, now());
+    db.prepare("INSERT OR IGNORE INTO bot_computers(bot_id,user_id,runtime,status,updated_at) VALUES (?,?,?,'absent',?)").run(botId, userId, env.botShellRuntime, now());
     row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId);
   }
   return { bot, row };
@@ -141,6 +153,14 @@ export function ensureBotComputer(userId: string, botId: string): Promise<string
     const { bot } = botRowFor(userId, botId);
     let row = db.prepare('SELECT * FROM bot_computers WHERE bot_id=? AND user_id=?').get(botId, userId) as any;
     try {
+      if (row.runtime === 'docker-sbx') {
+        setBotStatus(userId, botId, 'creating');
+        const desktop = await ensureLocalBotDesktop(botId);
+        db.prepare("UPDATE bot_computers SET runtime='docker-sbx', orgo_id=NULL, sandbox_name=?, desktop_port=?, status='running', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?")
+          .run(desktop.sandboxName, desktop.hostPort, now(), botId, userId);
+        hub.emit(userId, { type: 'computer', state: computerState(userId) });
+        return desktop.sandboxName;
+      }
       if (!row.orgo_id) {
         await ensureWorkspace();
         const reservation = reserveBotComputerSlot(db as any, userId, botId, env.orgoMaxBotComputers);
@@ -204,10 +224,10 @@ export async function deleteBotComputer(userId: string, botId: string): Promise<
     await botInflight.get(botId)?.catch(() => {});
     await botSuspending.get(botId)?.catch(() => {});
     const state = botComputerState(userId, botId);
-    if (env.botShellRuntime === 'docker-sbx') {
+    if (state?.runtime === 'docker-sbx') {
       await removeBotSandbox(botId);
     }
-    if (state?.orgoId) {
+    if (state?.runtime === 'orgo' && state.orgoId) {
       try {
         await orgo.deleteComputer(state.orgoId);
       } catch (e) {
@@ -228,8 +248,10 @@ export function suspendBotComputer(userId: string, botId: string, reason = 'manu
   if (existing) return existing;
   const p = (async () => {
     const state = botComputerState(userId, botId);
-    if (env.botShellRuntime === 'docker-sbx') {
+    if (state?.runtime === 'docker-sbx') {
       await stopBotSandbox(botId);
+      db.prepare("UPDATE bot_computers SET status='stopped', error=NULL, updated_at=? WHERE bot_id=? AND user_id=?").run(now(), botId, userId);
+      hub.emit(userId, { type: 'computer', state: computerState(userId) });
       return;
     }
     if (!state?.orgoId) return;
@@ -266,14 +288,17 @@ async function prepareBox(id: string) {
 }
 
 /** Get this Bot's isolated computer and its default display. */
-export async function screenFor(userId: string, botId: string): Promise<{ computerId: string; screenId: string }> {
-  // Each Bot owns a separate Orgo computer and uses only that computer's default display.
+export async function screenFor(userId: string, botId: string): Promise<{ computerId: string; screenId: string; runtime: 'orgo' | 'docker-sbx'; desktopPort?: number; vncPassword?: string }> {
   const computerId = await ensureBotComputer(userId, botId);
-  return { computerId, screenId: 'default' };
+  const state = botComputerState(userId, botId);
+  if (state?.runtime === 'docker-sbx' && state.desktopPort) {
+    return { computerId, screenId: 'default', runtime: 'docker-sbx', desktopPort: state.desktopPort, vncPassword: localDesktopPassword(botId) };
+  }
+  return { computerId, screenId: 'default', runtime: 'orgo' };
 }
 /** Refresh status from Orgo (cheap; used when the UI opens). */
 export async function refreshComputer(userId: string): Promise<ComputerState> {
-  const rows = db.prepare('SELECT bot_id, orgo_id, status FROM bot_computers WHERE user_id=? AND orgo_id IS NOT NULL').all(userId) as any[];
+  const rows = db.prepare("SELECT bot_id, orgo_id, status FROM bot_computers WHERE user_id=? AND runtime='orgo' AND orgo_id IS NOT NULL").all(userId) as any[];
   for (const row of rows) {
     try {
       const c = await orgo.getComputer(row.orgo_id);

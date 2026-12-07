@@ -5,7 +5,7 @@ import type { LibraryFile } from './types.js';
 export function safeLibraryRelativePath(value: string | undefined): string | null {
   const rel = (value ?? '').replace(/^\/+|\/+$/g, '');
   if (!rel) return '';
-  if (rel.includes('\\') || /[\0\n\r]/.test(rel)) return null;
+  if (rel.includes('\\') || rel.includes(':') || /[\0\n\r]/.test(rel)) return null;
   const parts = rel.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..')) return null;
   return rel;

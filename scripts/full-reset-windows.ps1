@@ -257,4 +257,4 @@ Write-Host "New install: $TargetRoot"
 Write-Host "Old data backup: $BackupRoot"
 Write-Host 'Only the new canonical installation is linked by the updated shortcuts.'
 Write-Host 'Old extracted folders remain available, but their old launchers now forward to the new install.'
-Start-Process -FilePath $Launcher -WorkingDirectory $TargetRoot
+Start-Process -FilePath $env:ComSpec -ArgumentList @('/c', ('"' + $Launcher + '"')) -WorkingDirectory $TargetRoot

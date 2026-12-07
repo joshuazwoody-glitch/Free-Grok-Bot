@@ -8,8 +8,9 @@ import { removeBotSandbox, runInBotSandbox, stopBotSandbox } from './docker-sand
 import { ensureLocalBotDesktop, localDesktopPassword } from './local-desktop.js';
 
 /**
- * Each autonomous Bot owns one persistent Orgo Linux computer. The old per-user
- * shared-computer table is deliberately left untouched for an explicit migration.
+ * Each autonomous Bot owns one persistent local Docker Sandbox microVM by default.
+ * Existing Orgo records remain explicitly tagged as the legacy/cloud runtime. The old
+ * per-user shared-computer table is deliberately left untouched for migration safety.
  */
 
 const botInflight = new Map<string, Promise<string>>();
@@ -144,7 +145,7 @@ function setBotStatus(userId: string, botId: string, status: ComputerState['stat
 }
 
 
-/** Provision or wake exactly one persistent Orgo computer for this Bot. Never use the legacy shared box. */
+/** Provision or wake exactly one persistent local or legacy Orgo computer for this Bot. Never use the legacy shared box. */
 export function ensureBotComputer(userId: string, botId: string): Promise<string> {
   if (deletingBotComputers.has(botId)) return Promise.reject(new Error('Bot computer is being deleted'));
   const existing = botInflight.get(botId);
@@ -297,7 +298,7 @@ export async function screenFor(userId: string, botId: string): Promise<{ comput
   }
   return { computerId, screenId: 'default', runtime: 'orgo' };
 }
-/** Refresh status from Orgo (cheap; used when the UI opens). */
+/** Refresh legacy Orgo status; local sandbox status is refreshed on the next Bot computer action. */
 export async function refreshComputer(userId: string): Promise<ComputerState> {
   const rows = db.prepare("SELECT bot_id, orgo_id, status FROM bot_computers WHERE user_id=? AND runtime='orgo' AND orgo_id IS NOT NULL").all(userId) as any[];
   for (const row of rows) {

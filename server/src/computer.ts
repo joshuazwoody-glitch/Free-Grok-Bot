@@ -26,7 +26,7 @@ export const BOX_ROOT = '/root/teammates';
  * pgrep/pkill pattern for a bot's Chrome processes, whichever box root they were started under.
  * "profile[s]" keeps the pattern from matching the shell command that contains it.
  */
-export const chromeProfilePattern = (botId: string, root = BOX_ROOT) => `user-data-dir=${root}/profiles/${botId}`;
+export const chromeProfilePattern = (botId: string, root = BOX_ROOT) => `user-data-dir=${root}/profile[s]/${botId}`;
 const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
 export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = false, runtime: 'orgo' | 'docker-sbx' = 'orgo'): string {

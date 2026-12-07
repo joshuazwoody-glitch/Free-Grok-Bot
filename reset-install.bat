@@ -3,6 +3,15 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 title Free Grok Bot - Full Clean Reinstall
 
+for %%I in ("%~dp0.") do set "SOURCE_DIR=%%~fI"
+for %%I in ("%LOCALAPPDATA%\Programs\Free-Grok-Bot") do set "INSTALLED_DIR=%%~fI"
+if /I "%SOURCE_DIR%"=="%INSTALLED_DIR%" (
+  echo This is the installed app folder, not a freshly extracted ZIP.
+  echo Download and extract the newest Windows ZIP, then run reset-install.bat from that extracted folder.
+  pause
+  exit /b 1
+)
+
 echo ==========================================
 echo   FREE GROK BOT - FULL CLEAN REINSTALL
 echo ==========================================

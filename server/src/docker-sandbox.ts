@@ -68,22 +68,6 @@ export function parseSandboxPublishedPort(output: string, sandboxPort: number): 
   return null;
 }
 
-const defaultRunner: Runner = async (file, args, options) => {');
-  const patterns = [');
-  const patterns = [
-    new RegExp('127\\.0\\.0\\.1:(\\d+)\\s*[-=]?>\\s*' + escaped + '(?:/tcp\\d*)?', 'i'),
-    new RegExp('(?:^|\\s)(\\d+)\\s*[-=]?>\\s*' + escaped + '(?:/tcp\\d*)?(?:\\s|$)', 'i'),
-  ];
-  for (const pattern of patterns) {
-    const match = trimmed.match(pattern);
-    if (match) {
-      const port = Number(match[1]);
-      if (Number.isInteger(port) && port > 0 && port <= 65535) return port;
-    }
-  }
-  return null;
-}
-
 const defaultRunner: Runner = async (file, args, options) => {
   try {
     const result = await execFile(file, args, { ...options, encoding: 'utf8' }) as { stdout: string; stderr: string };

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 // This suite uses an isolated in-memory database and mocked Orgo methods.
 // It never provisions, wakes, or deletes a real cloud computer.
+process.env.BOT_SHELL_RUNTIME = 'orgo';
 process.env.XAI_API_KEY = 'test-xai-key';
 process.env.COMPOSIO_API_KEY = 'test-composio-key';
 process.env.ORGO_API_KEY = 'test-orgo-key';

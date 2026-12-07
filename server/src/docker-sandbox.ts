@@ -54,7 +54,21 @@ export function parseSandboxPublishedPort(output: string, sandboxPort: number): 
       if (guest === sandboxPort && Number.isInteger(host) && host > 0 && hostIp === '127.0.0.1') return host;
     }
   } catch { /* sbx versions may print a table instead of JSON */ }
-  const escaped = String(sandboxPort).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  const escaped = String(sandboxPort).replace(/[.*+?^${}()|[\]\\]/g, '\\const defaultRunner: Runner = async (file, args, options) => {');
+  const patterns = [
+    new RegExp('127\\.0\\.0\\.1:(\\d+)\\s*[-=]?>\\s*' + sandboxPort + '(?:/tcp\\d*)?', 'i'),
+    new RegExp('(?:^|\\s)(\\d+)\\s*[-=]?>\\s*' + sandboxPort + '(?:/tcp\\d*)?(?:\\s|$)', 'i'),
+  ];
+  for (const pattern of patterns) {
+    const match = trimmed.match(pattern);
+    if (match) {
+      const port = Number(match[1]);
+      if (Number.isInteger(port) && port > 0 && port <= 65535) return port;
+    }
+  }
+  return null;
+}
+
+const defaultRunner: Runner = async (file, args, options) => {');
   const patterns = [');
   const patterns = [
     new RegExp('127\\.0\\.0\\.1:(\\d+)\\s*[-=]?>\\s*' + escaped + '(?:/tcp\\d*)?', 'i'),

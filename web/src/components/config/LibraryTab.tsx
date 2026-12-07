@@ -7,7 +7,7 @@ import { Icon } from '../Icon';
 import { Glyph } from './glyphs';
 import { formatBytes } from './ui';
 
-/** Files the bot saved under /root/teammates/files/<botId> on its computer. */
+/** Files saved inside this Bot's isolated local workspace or legacy Orgo computer. */
 export function LibraryTab({ bot }: { bot: Bot }) {
   const awake = useStore((s) => s.computer?.status === 'running');
   const [path, setPath] = useState('');

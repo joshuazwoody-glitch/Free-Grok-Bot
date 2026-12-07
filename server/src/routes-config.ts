@@ -251,7 +251,7 @@ configApi.post('/bots/:id/compact', async (c) => {
 const LIB_ROOT = `${BOX_ROOT}/files`;
 const LOCAL_LIB_ROOT = '.free-grok-bot/files';
 const safeRel = safeLibraryRelativePath;
-const shq = (s: string) => `'${s.replace(/'/g, `'\\\\''`)}'`;
+const shq = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 
 export function parseLs(out: string): LibraryFile[] {
   const files: LibraryFile[] = [];

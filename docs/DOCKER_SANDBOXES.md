@@ -1,6 +1,6 @@
 # Docker Sandboxes microVM runtime
 
-Free-Grok-Bot can optionally run each Bot's **shell tool** inside a dedicated local Docker Sandbox microVM. This adapts the central idea in NetworkChuck's Docker Sandboxes walkthrough: give each agent its own kernel, filesystem, Docker daemon, and network boundary instead of sharing one host process environment.
+Free-Grok-Bot runs each Bot's **shell tool** inside a dedicated local Docker Sandbox microVM by default. This adapts the central idea in NetworkChuck's Docker Sandboxes walkthrough: give each agent its own kernel, filesystem, Docker daemon, and network boundary instead of sharing one host process environment.
 
 ## Current integration boundary
 
@@ -9,7 +9,7 @@ Free-Grok-Bot can optionally run each Bot's **shell tool** inside a dedicated lo
 - The sandbox mounts only that Bot's workspace; it does not mount the repository, the user's home directory, or another Bot's workspace.
 - Shell commands run through `sbx exec`, not through the host shell.
 - The sandbox is stopped when the Bot computer is suspended and removed when the Bot is deleted.
-- This integration currently covers the Bot's **shell tool only**. The graphical desktop, screenshots, mouse/keyboard control, and browser viewer still use the existing Orgo desktop backend. Do not describe this as a complete replacement for the graphical computer runtime yet.
+- This integration currently covers the Bot's **shell tool only**. The graphical desktop, screenshots, mouse/keyboard control, and browser viewer still use the existing Orgo desktop backend. This is a local-first shell runtime, not yet a complete local graphical computer.
 
 ## Windows 11 setup
 
@@ -55,7 +55,9 @@ Docker documents local Sandboxes for Windows 11 on 64-bit Intel/AMD systems. Loc
 
 ## Lifecycle commands
 
-The application uses the documented `sbx create`, `sbx exec`, `sbx stop`, and `sbx rm` commands. To inspect sandboxes manually:
+The application uses the documented `sbx create`, `sbx exec`, `sbx stop`, and `sbx rm` commands. To explicitly return shell execution to the Orgo cloud computer, set `BOT_SHELL_RUNTIME=orgo` in `.env` and restart the app. This may use a paid cloud service depending on your account.
+
+To inspect sandboxes manually:
 
 ```powershell
 sbx ls

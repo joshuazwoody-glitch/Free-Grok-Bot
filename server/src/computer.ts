@@ -29,9 +29,9 @@ export const BOX_ROOT = '/root/teammates';
 export const chromeProfilePattern = (botId: string, root = BOX_ROOT) => `user-data-dir=${root}/profiles/${botId}`;
 const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
-export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = false): string {
+export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = false, runtime: 'orgo' | 'docker-sbx' = 'orgo'): string {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(botId)) throw new Error('Invalid Bot ID for browser cleanup');
-  const profileRoot = state?.runtime === 'docker-sbx' ? '/tmp/teammates' : BOX_ROOT;
+  const profileRoot = runtime === 'docker-sbx' ? '/tmp/teammates' : BOX_ROOT;
   const profile = `${profileRoot}/profiles/${botId}`;
   const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}/Singleton*` : '';
   return [
@@ -46,7 +46,7 @@ export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = fa
 export async function terminateBotBrowser(userId: string, botId: string, clearSingletonLocks = false): Promise<void> {
   const state = botComputerState(userId, botId);
   if (!state || state.status !== 'running') return;
-  const command = botBrowserCleanupCommand(botId, clearSingletonLocks);
+  const command = botBrowserCleanupCommand(botId, clearSingletonLocks, state.runtime);
   try {
     if (state.runtime === 'docker-sbx') {
       const result = await runInBotSandbox(botId, command, 30);

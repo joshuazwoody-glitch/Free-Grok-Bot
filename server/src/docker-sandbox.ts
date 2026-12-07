@@ -26,6 +26,20 @@ export function botSandboxWorkspace(botId: string, root = path.resolve(path.dirn
 type CommandResult = { stdout: string; stderr: string };
 type Runner = (file: string, args: string[], options: { timeout: number; maxBuffer: number; windowsHide: boolean }) => Promise<CommandResult>;
 
+function dockerSandboxErrorMessage(error: any, cliPath: string): string {
+  const message = String(error?.message ?? error ?? 'Docker Sandboxes command failed');
+  if (error?.code === 'ENOENT' || /spawn .* ENOENT/i.test(message)) {
+    return `Docker Sandboxes CLI "${cliPath}" was not found. Run installer.bat and choose the Docker Sandboxes setup option, or install Docker's sbx CLI and restart Free Grok Bot.`;
+  }
+  if (/not logged in|not authenticated|unauthori[sz]ed|login required|authentication required/i.test(message)) {
+    return 'Docker Sandboxes is not signed in. Open a terminal and run: sbx login. Then restart Free Grok Bot.';
+  }
+  if (/policy.*(missing|not found|not initialized)|no network policy/i.test(message)) {
+    return 'Docker Sandboxes has no network policy configured. Review the available policies with: sbx policy ls. Choose a policy deliberately, then retry.';
+  }
+  return message.slice(-6000);
+}
+
 const defaultRunner: Runner = async (file, args, options) => {
   try {
     const result = await execFile(file, args, { ...options, encoding: 'utf8' }) as { stdout: string; stderr: string };
@@ -86,7 +100,12 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
     async run(botId: string, command: string, timeoutSeconds = 120): Promise<{ exit_code: number; output: string }> {
       if (typeof command !== 'string' || !command.trim()) throw new Error('A non-empty shell command is required');
       const timeout = Math.min(Math.max(Math.floor(timeoutSeconds), 1), 290) * 1000;
-      const { name } = await ensure(botId);
+      let name: string;
+      try {
+        ({ name } = await ensure(botId));
+      } catch (error: any) {
+        return { exit_code: error?.code === 'ENOENT' ? 127 : 1, output: dockerSandboxErrorMessage(error, env.sbxCliPath) };
+      }
       try {
         const result = await runner(env.sbxCliPath, ['--no-input', 'exec', '--no-progress', name, 'bash', '-lc', command], {
           timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
@@ -94,7 +113,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
         return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-20000) };
       } catch (error: any) {
         const code = typeof error?.code === 'number' ? error.code : 1;
-        return { exit_code: code, output: String(error?.message ?? error).slice(-20000) };
+        return { exit_code: code, output: dockerSandboxErrorMessage(error, env.sbxCliPath).slice(-20000) };
       }
     },
     stop,

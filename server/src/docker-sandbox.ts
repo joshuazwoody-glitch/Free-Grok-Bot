@@ -77,6 +77,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
         } catch (error: any) {
           // A previous server process may already have created this deterministic Bot sandbox.
           if (!/already exists|already created|name.*in use/i.test(String(error?.message ?? error))) throw error;
+          await startExisting(name);
           ready.add(name);
         }
       })();
@@ -87,12 +88,25 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
     return { name, workspace };
   }
 
+  async function startExisting(name: string): Promise<void> {
+    try {
+      await runner(env.sbxCliPath, ['--no-input', 'start', name], { timeout: 120_000, maxBuffer: 256 * 1024, windowsHide: true });
+    } catch (error: any) {
+      // Starting an already-running sandbox is harmless; other failures must be surfaced.
+      if (!/already running|is running|not stopped/i.test(String(error?.message ?? error))) throw error;
+    }
+  }
+
   async function stop(botId: string): Promise<void> {
     const name = dockerSandboxName(botId);
+    await creating.get(name)?.catch(() => {});
     try {
       await runner(env.sbxCliPath, ['--no-input', 'stop', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
     } catch (error: any) {
       if (!/not found|does not exist|no sandbox|already stopped/i.test(String(error?.message ?? error))) throw error;
+    } finally {
+      // A stopped sandbox is not ready for sbx exec; the next use must start it again.
+      ready.delete(name);
     }
   }
 
@@ -106,12 +120,27 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
       } catch (error: any) {
         return { exit_code: error?.code === 'ENOENT' ? 127 : 1, output: dockerSandboxErrorMessage(error, env.sbxCliPath) };
       }
+      const args = ['--no-input', 'exec', '--no-progress', name, 'bash', '-lc', command];
       try {
-        const result = await runner(env.sbxCliPath, ['--no-input', 'exec', '--no-progress', name, 'bash', '-lc', command], {
+        const result = await runner(env.sbxCliPath, args, {
           timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
         });
         return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-20000) };
       } catch (error: any) {
+        // Sandboxes can be stopped outside the app (or after a Windows sleep/reboot).
+        // Recover once rather than leaving this Bot permanently broken until reinstall.
+        if (/not running|stopped sandbox|sandbox.*stopped/i.test(String(error?.message ?? error))) {
+          try {
+            await startExisting(name);
+            ready.add(name);
+            const result = await runner(env.sbxCliPath, args, {
+              timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
+            });
+            return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-20000) };
+          } catch (retryError: any) {
+            error = retryError;
+          }
+        }
         const code = typeof error?.code === 'number' ? error.code : 1;
         return { exit_code: code, output: dockerSandboxErrorMessage(error, env.sbxCliPath).slice(-20000) };
       }
@@ -121,9 +150,11 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
       const name = dockerSandboxName(botId);
       try { await stop(botId); } catch { /* stop may report already stopped */ }
       try {
-        await runner(env.sbxCliPath, ['--no-input', 'rm', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
+        await runner(env.sbxCliPath, ['--no-input', 'rm', '--force', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
       } catch (error: any) {
         if (!/not found|does not exist|no sandbox/i.test(String(error?.message ?? error))) throw error;
+      } finally {
+        ready.delete(name);
       }
     },
   };

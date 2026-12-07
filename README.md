@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  An open-source take on always-on AI teammates, with computer use, connected apps, memory, and voice.<br>
-  Built on xAI's public Grok API, Orgo cloud computers, and Composio.
+  Free local-first AI teammates with isolated Bot computers, browser control, memory, delegation and routines.<br>
+  Ollama + Docker Sandboxes by default; hosted models and app connectors are optional.
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 Give a Bot a job, connect the apps it needs, and follow its work in chat. Each Bot has a name, a look, its own memory, and a desktop you can watch or take over. Bots can work together, run recurring tasks, and talk with you over voice.
 
-Orgo Teammates is a self-hosted runtime for these AI teammates that you can run and modify yourself. You bring your own API keys; conversations, settings, and agent state live in a local SQLite database.
+Free Grok Bot is designed to run without a subscription or paid model API: Ollama provides local inference, Docker Sandboxes provide one isolated local computer per Bot, and SQLite stores conversations, memory, settings, and routines on your machine. No xAI, Orgo, or Composio key is required for the local core. The default local model is smaller than hosted Grok and will not match its reasoning quality or built-in web/search features. Connected apps and xAI realtime voice are optional integrations and may require third-party accounts or paid usage.
 
 ## Highest-priority engineering orders (owner-directed)
 
@@ -54,11 +54,23 @@ The five P0 gates now have an integrated implementation and automated regression
 
 For every task: inspect current main and open PRs first; claim scope in this README before coding; add focused regression tests; run relevant tests/typecheck/build when execution is available; record exact commands and truthful results; open a draft PR; update this README with the PR and remaining risks. Never claim tests passed unless actually run. Never merge without explicit owner approval.
 
+## Free local mode
+
+The local core is intended to run with **no paid API keys**:
+
+- **Model:** install Ollama and pull the default `qwen3:4b` model; the app uses the local Ollama endpoint.
+- **Bot computers:** install Docker's local `sbx` CLI, sign in, and enable Windows Hypervisor Platform. Each Bot gets its own local microVM, Chromium browser profile, desktop, processes, and workspace.
+- **Bot features:** chat, persistent memory, computer use, browser navigation, file creation/Library downloads, Bot-to-Bot messages, subagents, group chats, scheduled routines, check-ins, approvals and settings run from the local app/database.
+- **Optional integrations:** hosted models, app connectors and xAI realtime voice are not part of the zero-key core. Their external providers may impose account requirements, quotas or charges.
+- **Local dictation:** the app contains an optional Whisper integration; run `scripts/setup-whisper.ps1` to install its local Python environment. Full-duplex realtime voice is still xAI-backed, not yet a fully local feature.
+
+“Free local mode” means the app does not require a paid model/computer API or subscription to run. It still uses your own PC, internet connection for installation/downloads, and Docker's local sandbox sign-in. Local Ollama quality and speed depend on your hardware and model choice; it is not identical to hosted Grok.
+
 ## Windows portable test build
 
-The integrated P0 test branch produces a portable Windows ZIP. Extract it, double-click `installer.bat` once, enter your provider credentials in the private `.env` file, then use `start.bat` and `stop.bat` for later runs. The installer checks Node.js, installs locked dependencies, typechecks, and builds the app; CI also smoke-tests the actual background start/stop scripts on Windows.
+Extract the Windows ZIP and double-click `installer.bat` once. It checks Node.js, offers Docker Sandboxes setup, and prepares the app. The default `.env.example` uses Ollama and does not require API keys. Use `start.bat` and `stop.bat` for later runs. Optional provider keys belong in the private local `.env` file only.
 
-**Important:** this test build uses xAI, Composio, and Orgo cloud services. Provider accounts/keys are required and computer/API usage may incur charges. It is **not** the promised fully free local hypervisor/runtime; that remains a separate unfinished product requirement. Do not expose the local server to your network or public internet.
+The CI Windows package verifies dependencies, SQLite, typecheck, production build, launcher scripts, and a real Windows app start/stop smoke test. **The Docker graphical desktop still needs a first-run test on your Windows machine with the local `sbx` CLI enabled**; the CI tests mock sandbox CLI behavior rather than booting a Windows microVM. Do not expose the local server to your network or public internet.
 
 ## Product vision and planning board
 

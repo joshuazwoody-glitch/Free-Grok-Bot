@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS bot_computers (
   bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   orgo_id TEXT UNIQUE,
+  runtime TEXT NOT NULL DEFAULT 'docker-sbx',
+  sandbox_name TEXT,
+  desktop_port INTEGER,
   status TEXT NOT NULL DEFAULT 'absent',
   error TEXT,
   updated_at INTEGER NOT NULL
@@ -171,5 +174,10 @@ addColumn('bots', 'voice_speed', 'REAL NOT NULL DEFAULT 1');
 addColumn('bots', 'voice_language', "TEXT NOT NULL DEFAULT 'auto'");
 addColumn('approvals', 'actions_json', 'TEXT');
 addColumn('approvals', 'args_hash', 'TEXT');
+addColumn('bot_computers', 'runtime', "TEXT NOT NULL DEFAULT 'docker-sbx'");
+addColumn('bot_computers', 'sandbox_name', 'TEXT');
+addColumn('bot_computers', 'desktop_port', 'INTEGER');
+// Preserve existing cloud desktops. Only newly-created Bot computer rows use the Docker default.
+db.exec("UPDATE bot_computers SET runtime='orgo' WHERE orgo_id IS NOT NULL AND (sandbox_name IS NULL OR sandbox_name='')");
 
 export const now = () => Date.now();

@@ -21,6 +21,8 @@ function resolveInside(root: string, relative: string): string {
 /** Reject symlinks at every path segment so a Bot cannot expose host files through a Library link. */
 async function assertNoSymlink(root: string, relative: string, allowMissingLeaf = false): Promise<string> {
   const base = path.resolve(root);
+  const rootInfo = await lstat(base);
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) throw new Error('The Bot Library root must be a real directory.');
   const full = resolveInside(base, relative);
   const parts = relative ? relative.split('/') : [];
   let current = base;
@@ -41,8 +43,8 @@ async function assertNoSymlink(root: string, relative: string, allowMissingLeaf 
 export async function listLocalLibraryFiles(root: string, relative = ''): Promise<LibraryFile[]> {
   const rel = safeLibraryRelativePath(relative);
   if (rel === null) throw new Error('Invalid Library path.');
-  const target = await assertNoSymlink(root, rel, true);
   await mkdir(root, { recursive: true });
+  const target = await assertNoSymlink(root, rel, true);
   await mkdir(path.dirname(target), { recursive: true });
   let entries;
   try { entries = await readdir(target, { withFileTypes: true }); }
@@ -53,8 +55,7 @@ export async function listLocalLibraryFiles(root: string, relative = ''): Promis
   const files: LibraryFile[] = [];
   for (const entry of entries) {
     if (entry.name === '.' || entry.name === '..') continue;
-    const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-    const child = await assertNoSymlink(root, childRel);
+    const child = path.join(target, entry.name);
     const info = await lstat(child);
     if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) continue;
     files.push({

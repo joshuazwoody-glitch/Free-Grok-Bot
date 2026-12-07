@@ -1,6 +1,6 @@
 # Architecture
 
-Free-Grok-Bot is a web app (`web/`) plus a Node server (`server/`) that runs every Bot's agent loop. The default model can be local Ollama without an API key; cloud providers (including Grok/xAI, Gemini, OpenAI-compatible providers, and others) can be selected in Settings with encrypted key storage and an optional fallback-key pool. Each Bot has its own Orgo computer record and viewer target. When `BOT_SHELL_RUNTIME=docker-sbx` is enabled, shell execution is additionally isolated in a dedicated local Docker Sandbox microVM per Bot. The Docker Sandbox integration currently isolates shell execution only; the graphical desktop/viewer remains Orgo-backed.
+Free-Grok-Bot is a web app (`web/`) plus a Node server (`server/`) that runs every Bot's agent loop. The default model can be local Ollama without an API key; cloud providers (including Grok/xAI, Gemini, OpenAI-compatible providers, and others) can be selected in Settings with encrypted key storage and an optional fallback-key pool. Each Bot has its own Orgo computer record and viewer target. By default, shell execution is isolated in a dedicated local Docker Sandbox microVM per Bot (`BOT_SHELL_RUNTIME=docker-sbx`). Set `BOT_SHELL_RUNTIME=orgo` only to explicitly opt back into cloud shell execution. The Docker Sandbox integration currently isolates shell execution only; the graphical desktop/viewer remains Orgo-backed.
 
 ## Components
 

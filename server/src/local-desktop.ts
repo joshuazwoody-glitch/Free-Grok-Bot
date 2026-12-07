@@ -20,7 +20,7 @@ export interface SandboxDesktopAdapter {
 export function localDesktopPassword(botId: string, secret = env.sessionSecret): string {
   if (!validBotId(botId)) throw new Error('Invalid Bot ID for local desktop');
   // x11vnc's classic VNC challenge-response uses the first eight password bytes.
-  return createHmac('sha256', secret).update('free-grok-bot:vnc:').update(botId).digest('hex').slice(0, 8);
+  return createHmac('sha256', secret).update('free-grok-bot:vnc:').update(botId).digest('base64url').slice(0, 8);
 }
 
 function shellQuote(value: string): string {

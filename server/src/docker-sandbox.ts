@@ -152,9 +152,17 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
     async publishPort(botId: string, sandboxPort: number): Promise<number> {
       if (!Number.isInteger(sandboxPort) || sandboxPort < 1 || sandboxPort > 65535) throw new Error('Invalid sandbox port');
       const { name } = await ensure(botId);
-      const list = async () => runner(env.sbxCliPath, ['--no-input', 'port', 'ls', name], {
-        timeout: 30_000, maxBuffer: 256 * 1024, windowsHide: true,
-      });
+      const list = async () => {
+        try {
+          return await runner(env.sbxCliPath, ['--no-input', 'port', 'ls', name, '--json'], {
+            timeout: 30_000, maxBuffer: 256 * 1024, windowsHide: true,
+          });
+        } catch {
+          return runner(env.sbxCliPath, ['--no-input', 'port', 'ls', name], {
+            timeout: 30_000, maxBuffer: 256 * 1024, windowsHide: true,
+          });
+        }
+      };
       try {
         const current = await list();
         const existing = parseSandboxPublishedPort([current.stdout, current.stderr].join('\\n'), sandboxPort);

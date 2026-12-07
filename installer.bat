@@ -90,6 +90,28 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
+echo Checking the local Docker Sandboxes runtime...
+where sbx >nul 2>nul
+if not errorlevel 1 goto sbx_ready
+choice /C YN /M "Install Docker Sandboxes CLI now (recommended for isolated local Bot computers)"
+if errorlevel 2 goto sbx_skipped
+where winget >nul 2>nul
+if errorlevel 1 (
+  echo WARNING: winget was not found. Install Docker's sbx CLI later, then run sbx login.
+  goto sbx_skipped
+)
+winget install -h Docker.sbx
+if errorlevel 1 (
+  echo WARNING: Docker Sandboxes CLI installation did not complete. You can retry later.
+  goto sbx_skipped
+)
+:sbx_ready
+echo Docker Sandboxes CLI detected.
+echo Before using local Bot shells, sign in with: sbx login
+echo Review the network policy with: sbx policy ls
+echo Windows Hypervisor Platform may need to be enabled by an administrator.
+:sbx_skipped
+echo.
 echo Optional: install offline speech dictation (Python 3.11 and a model download).
 choice /C YN /M "Install offline dictation now"
 if errorlevel 2 goto whisper_skipped

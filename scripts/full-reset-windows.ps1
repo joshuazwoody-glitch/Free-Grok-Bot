@@ -49,7 +49,7 @@ function Set-LegacyLauncher([string]$Folder, [string]$FileName, [string]$NewTarg
   Set-Content -LiteralPath $oldPath -Value $forwarder -Encoding ASCII
 }
 
-$SourceRoot = [IO.Path]::GetFullPath($SourceRoot)
+$SourceRoot = [IO.Path]::GetFullPath(([string]$SourceRoot).Trim().Trim('"'))
 $TargetRoot = Join-Path $env:LOCALAPPDATA 'Programs\Free-Grok-Bot'
 $Launcher = Join-Path $TargetRoot 'Free-Grok-Bot.bat'
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'

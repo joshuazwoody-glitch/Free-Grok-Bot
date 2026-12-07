@@ -56,3 +56,29 @@ test('does not pass command text through the host shell', async () => {
   assert.equal(execArgs.at(-1), command);
   await fs.rm(root, { recursive: true, force: true });
 });
+
+
+test('reports an actionable first-run error when the Docker Sandboxes CLI is missing', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-missing-'));
+  const runtime = createDockerSandboxRuntime(async () => {
+    const error: any = new Error('spawn sbx ENOENT');
+    error.code = 'ENOENT';
+    throw error;
+  }, root);
+  const result = await runtime.run('bot_missing_cli', 'printf hello');
+  assert.equal(result.exit_code, 127);
+  assert.match(result.output, /Docker Sandboxes CLI/);
+  assert.match(result.output, /installer\.bat/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('reports a sign-in instruction when Docker Sandboxes authentication is missing', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-auth-'));
+  const runtime = createDockerSandboxRuntime(async () => {
+    throw new Error('not logged in: authentication required');
+  }, root);
+  const result = await runtime.run('bot_needs_login', 'printf hello');
+  assert.equal(result.exit_code, 1);
+  assert.match(result.output, /sbx login/);
+  await fs.rm(root, { recursive: true, force: true });
+});

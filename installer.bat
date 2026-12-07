@@ -109,7 +109,17 @@ if errorlevel 1 (
 echo Docker Sandboxes CLI detected.
 echo Before using local Bot shells, sign in with: sbx login
 echo Review the network policy with: sbx policy ls
-echo Windows Hypervisor Platform may need to be enabled by an administrator.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform | Where-Object State -eq 'Enabled' | Out-Null"
+if not errorlevel 1 goto sbx_feature_ready
+choice /C YN /M "Enable Windows Hypervisor Platform for local Bot computers (administrator permission; restart may be required)"
+if errorlevel 2 goto sbx_feature_skipped
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$p=Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile -Command Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart'; exit $p.ExitCode"
+if errorlevel 1 echo WARNING: Hypervisor Platform was not enabled. Local Docker Sandboxes may not start until it is enabled.
+if errorlevel 1 goto sbx_feature_skipped
+echo Hypervisor Platform is enabled. Restart Windows if requested.
+:sbx_feature_ready
+echo Windows Hypervisor Platform is enabled.
+:sbx_feature_skipped
 :sbx_skipped
 echo.
 echo Optional: install offline speech dictation (Python 3.11 and a model download).

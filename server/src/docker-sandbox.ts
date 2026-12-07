@@ -50,13 +50,12 @@ export function parseSandboxPublishedPort(output: string, sandboxPort: number): 
     for (const row of rows) {
       const guest = Number(row.sandbox_port ?? row.container_port ?? row.target_port);
       const host = Number(row.host_port ?? row.published_port);
-      const hostIp = String(row.host_ip ?? row.hostIp ?? '127.0.0.1');
+      const hostIp = String(row.host_ip ?? row.hostIp ?? '');
       if (guest === sandboxPort && Number.isInteger(host) && host > 0 && hostIp === '127.0.0.1') return host;
     }
   } catch { /* sbx versions may print a table instead of JSON */ }
   const patterns = [
     new RegExp('127\\.0\\.0\\.1:(\\d+)\\s*[-=]?>\\s*' + sandboxPort + '(?:/tcp\\d*)?', 'i'),
-    new RegExp('(?:^|\\s)(\\d+)\\s*[-=]?>\\s*' + sandboxPort + '(?:/tcp\\d*)?(?:\\s|$)', 'i'),
   ];
   for (const pattern of patterns) {
     const match = trimmed.match(pattern);
@@ -202,7 +201,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
             const result = await runner(env.sbxCliPath, args, {
               timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
             });
-            return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-20000) };
+            return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-maxOutputChars) };
           } catch (retryError: any) {
             error = retryError;
           }

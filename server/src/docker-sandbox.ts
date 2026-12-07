@@ -177,7 +177,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
       if (!hostPort) throw new Error(`Docker Sandbox port ${sandboxPort} was published but its loopback host port could not be read from sbx port ls.`);
       return hostPort;
     },
-    async run(botId: string, command: string, timeoutSeconds = 120): Promise<{ exit_code: number; output: string }> {
+    async run(botId: string, command: string, timeoutSeconds = 120, maxOutputChars = 20000): Promise<{ exit_code: number; output: string }> {
       if (typeof command !== 'string' || !command.trim()) throw new Error('A non-empty shell command is required');
       const timeout = Math.min(Math.max(Math.floor(timeoutSeconds), 1), 290) * 1000;
       let name: string;
@@ -191,7 +191,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
         const result = await runner(env.sbxCliPath, args, {
           timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
         });
-        return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-20000) };
+        return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-maxOutputChars) };
       } catch (error: any) {
         // Sandboxes can be stopped outside the app (or after a Windows sleep/reboot).
         // Recover once rather than leaving this Bot permanently broken until reinstall.
@@ -208,7 +208,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
           }
         }
         const code = typeof error?.code === 'number' ? error.code : 1;
-        return { exit_code: code, output: dockerSandboxErrorMessage(error, env.sbxCliPath).slice(-20000) };
+        return { exit_code: code, output: dockerSandboxErrorMessage(error, env.sbxCliPath).slice(-maxOutputChars) };
       }
     },
     stop,

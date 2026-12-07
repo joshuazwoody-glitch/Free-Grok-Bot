@@ -28,6 +28,27 @@ function Set-FreeGrokShortcut([string]$ShortcutPath, [string]$Launcher) {
   $shortcut.Save()
 }
 
+function Set-LegacyLauncher([string]$Folder, [string]$FileName, [string]$NewTarget, [string]$BackupFolder) {
+  $oldPath = Join-Path $Folder $FileName
+  if (-not (Test-Path -LiteralPath $oldPath)) { return }
+  if ($BackupFolder) {
+    $savedPath = Join-Path (Join-Path $BackupFolder 'launchers') $FileName
+    if (-not (Test-Path -LiteralPath $savedPath)) {
+      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $savedPath) | Out-Null
+      Copy-Item -LiteralPath $oldPath -Destination $savedPath -Force
+    }
+  }
+  $forwarder = @(
+    '@echo off',
+    'setlocal EnableExtensions',
+    'echo This was an older Free Grok Bot launcher.',
+    'echo Opening the current installation instead...',
+    ('call "' + $NewTarget + '" %*'),
+    'exit /b %ERRORLEVEL%'
+  ) -join "`r`n"
+  Set-Content -LiteralPath $oldPath -Value $forwarder -Encoding ASCII
+}
+
 $SourceRoot = [IO.Path]::GetFullPath($SourceRoot)
 $TargetRoot = Join-Path $env:LOCALAPPDATA 'Programs\Free-Grok-Bot'
 $Launcher = Join-Path $TargetRoot 'Free-Grok-Bot.bat'
@@ -105,6 +126,7 @@ $searchRoots = @(
 ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
 
 $legacyIndex = 0
+$legacyInstallations = @()
 foreach ($searchRoot in $searchRoots) {
   $folders = Get-ChildItem -LiteralPath $searchRoot -Directory -Force -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match '(?i)free[\s_-]*grok[\s_-]*bot|local[\s_-]*grokbot|orgo[\s_-]*teammates|grokbot' }
@@ -122,6 +144,7 @@ foreach ($searchRoot in $searchRoots) {
     Copy-BackupItem -Source (Join-Path $legacyPath '.env') -Destination (Join-Path $legacyBackup '.env')
     Copy-BackupItem -Source (Join-Path $legacyPath 'data') -Destination (Join-Path $legacyBackup 'data')
     Copy-BackupItem -Source (Join-Path $legacyPath '.runtime') -Destination (Join-Path $legacyBackup '.runtime')
+    $legacyInstallations += [pscustomobject]@{ Path = $legacyPath; Backup = $legacyBackup }
     Write-Host "Preserved user data from old installation: $legacyPath"
   }
 }
@@ -157,13 +180,29 @@ if (-not (Test-Path -LiteralPath (Join-Path $TargetRoot 'server\dist\index.js'))
   throw "The new application build is incomplete. Rerun installer.bat in $TargetRoot. Backup: $BackupRoot"
 }
 
+Write-Step 'Neutralizing old launchers so they cannot start stale copies'
+foreach ($legacy in $legacyInstallations) {
+  Set-LegacyLauncher -Folder $legacy.Path -FileName 'start.bat' -NewTarget (Join-Path $TargetRoot 'start.bat') -BackupFolder $legacy.Backup
+  Set-LegacyLauncher -Folder $legacy.Path -FileName 'stop.bat' -NewTarget (Join-Path $TargetRoot 'stop.bat') -BackupFolder $legacy.Backup
+  Set-LegacyLauncher -Folder $legacy.Path -FileName 'installer.bat' -NewTarget (Join-Path $TargetRoot 'installer.bat') -BackupFolder $legacy.Backup
+  Set-LegacyLauncher -Folder $legacy.Path -FileName 'Free-Grok-Bot.bat' -NewTarget $Launcher -BackupFolder $legacy.Backup
+  Set-LegacyLauncher -Folder $legacy.Path -FileName 'reset-install.bat' -NewTarget $Launcher -BackupFolder $legacy.Backup
+}
+# The extracted ZIP folder is setup media now; redirect its ordinary launchers too.
+Set-LegacyLauncher -Folder $SourceRoot -FileName 'start.bat' -NewTarget (Join-Path $TargetRoot 'start.bat') -BackupFolder $null
+Set-LegacyLauncher -Folder $SourceRoot -FileName 'stop.bat' -NewTarget (Join-Path $TargetRoot 'stop.bat') -BackupFolder $null
+Set-LegacyLauncher -Folder $SourceRoot -FileName 'installer.bat' -NewTarget (Join-Path $TargetRoot 'installer.bat') -BackupFolder $null
+Set-LegacyLauncher -Folder $SourceRoot -FileName 'Free-Grok-Bot.bat' -NewTarget $Launcher -BackupFolder $null
+Set-LegacyLauncher -Folder $SourceRoot -FileName 'reset-install.bat' -NewTarget $Launcher -BackupFolder $null
+
 Write-Step 'Removing old Free Grok Bot Docker microVMs'
 $sbx = Get-Command sbx -ErrorAction SilentlyContinue
 if ($sbx) {
   try {
     $sandboxText = & $sbx.Source '--no-input' 'ls' '--json' 2>$null
     if ($LASTEXITCODE -eq 0 -and $sandboxText) {
-      $sandboxes = @($sandboxText | ConvertFrom-Json)
+      $sandboxJson = ($sandboxText -join [Environment]::NewLine)
+      $sandboxes = @(ConvertFrom-Json -InputObject $sandboxJson)
       $oldSandboxes = @($sandboxes | Where-Object { $_.name -and $_.name -match '^fgb-' })
       if ($oldSandboxes.Count -gt 0) {
         Write-Host "Found $($oldSandboxes.Count) old Free Grok Bot sandbox(s):"
@@ -217,5 +256,5 @@ Write-Host 'Use the new Desktop shortcut: Free Grok Bot'
 Write-Host "New install: $TargetRoot"
 Write-Host "Old data backup: $BackupRoot"
 Write-Host 'Only the new canonical installation is linked by the updated shortcuts.'
-Write-Host 'The old extracted folders are left in place as recoverable backups; do not launch their old start.bat files.'
+Write-Host 'Old extracted folders remain available, but their old launchers now forward to the new install.'
 Start-Process -FilePath $Launcher -WorkingDirectory $TargetRoot

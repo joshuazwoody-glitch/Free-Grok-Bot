@@ -248,10 +248,10 @@ configApi.post('/bots/:id/compact', async (c) => {
 
 // ---------- library: files inside each Bot's isolated computer/workspace ----------
 
-const LIB_ROOT = \`\${BOX_ROOT}/files\`;
+const LIB_ROOT = `${BOX_ROOT}/files`;
 const LOCAL_LIB_ROOT = '.free-grok-bot/files';
 const safeRel = safeLibraryRelativePath;
-const shq = (s: string) => \`'\${s.replace(/'/g, \`'\\\\''\`)}'\`;
+const shq = (s: string) => `'${s.replace(/'/g, `'\\\\''`)}'`;
 
 export function parseLs(out: string): LibraryFile[] {
   const files: LibraryFile[] = [];
@@ -288,12 +288,12 @@ configApi.get('/bots/:id/files', async (c) => {
     const box = await boxFor(user.id, b.id, c.req.query('wake') === '1');
     if (!box) return c.json({ status: 'asleep', path: rel, files: [] });
     if (box.runtime === 'docker-sbx') {
-      const root = \`\${botSandboxWorkspace(b.id)}/\${LOCAL_LIB_ROOT}\`;
+      const root = `${botSandboxWorkspace(b.id)}/${LOCAL_LIB_ROOT}`;
       const files = await listLocalLibraryFiles(root, rel);
       return c.json({ status: 'ok', path: rel, files });
     }
-    const dir = \`\${LIB_ROOT}/\${b.id}\${rel ? \`/\${rel}\` : ''}\`;
-    const r = await orgo.bash(box.computerId!, box.screenId, \`mkdir -p \${shq(\`\${LIB_ROOT}/\${b.id}\`)} && ls -la --time-style=+%s \${shq(dir)} 2>&1\`, 30);
+    const dir = `${LIB_ROOT}/${b.id}${rel ? `/${rel}` : ''}`;
+    const r = await orgo.bash(box.computerId!, box.screenId, `mkdir -p ${shq(`${LIB_ROOT}/${b.id}`)} && ls -la --time-style=+%s ${shq(dir)} 2>&1`, 30);
     if (r.exit_code !== 0) return c.json({ status: 'error', path: rel, files: [], error: (r.output ?? '').slice(0, 300) });
     return c.json({ status: 'ok', path: rel, files: parseLs(r.output ?? '') });
   } catch (e: any) {
@@ -311,17 +311,17 @@ configApi.get('/bots/:id/files/content', async (c) => {
     const box = await boxFor(user.id, b.id, true);
     if (!box) return c.json({ error: 'computer unavailable' }, 409);
     if (box.runtime === 'orgo') {
-      const r: any = await orgo.exportFile(box.computerId!, \`\${LIB_ROOT}/\${b.id}/\${rel}\`);
+      const r: any = await orgo.exportFile(box.computerId!, `${LIB_ROOT}/${b.id}/${rel}`);
       const url = r?.url ?? r?.file?.url ?? r?.download_url;
       if (!url) return c.json({ error: 'export returned no link' }, 502);
       return c.redirect(url, 302);
     }
-    const root = \`\${botSandboxWorkspace(b.id)}/\${LOCAL_LIB_ROOT}\`;
+    const root = `${botSandboxWorkspace(b.id)}/${LOCAL_LIB_ROOT}`;
     const data = await readLocalLibraryFile(root, rel);
     const filename = rel.split('/').at(-1)!.replace(/[\r\n"]/g, '_');
     return c.body(data, 200, {
       'Content-Type': 'application/octet-stream',
-      'Content-Disposition': \`attachment; filename="\${filename}"; filename*=UTF-8''\${encodeURIComponent(filename)}\`,
+      'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
     });
@@ -341,10 +341,10 @@ configApi.post('/bots/:id/files/download', async (c) => {
     const box = await boxFor(user.id, b.id, true);
     if (!box) return c.json({ error: 'computer unavailable' }, 409);
     if (box.runtime === 'docker-sbx') {
-      const url = \`/api/bots/\${encodeURIComponent(b.id)}/files/content?path=\${encodeURIComponent(rel)}\`;
+      const url = `/api/bots/${encodeURIComponent(b.id)}/files/content?path=${encodeURIComponent(rel)}`;
       return c.json({ url });
     }
-    const r: any = await orgo.exportFile(box.computerId!, \`\${LIB_ROOT}/\${b.id}/\${rel}\`);
+    const r: any = await orgo.exportFile(box.computerId!, `${LIB_ROOT}/${b.id}/${rel}`);
     const url = r?.url ?? r?.file?.url ?? r?.download_url;
     if (!url) return c.json({ error: 'export returned no link' }, 502);
     return c.json({ url });

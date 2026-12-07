@@ -82,3 +82,42 @@ test('reports a sign-in instruction when Docker Sandboxes authentication is miss
   assert.match(result.output, /sbx login/);
   await fs.rm(root, { recursive: true, force: true });
 });
+
+
+test('restarts a stopped Bot sandbox before the next command', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-restart-'));
+  const calls: string[][] = [];
+  let created = false;
+  const runner = async (_file: string, args: string[]) => {
+    calls.push(args);
+    if (args.includes('create')) {
+      if (created) throw new Error('sandbox already exists');
+      created = true;
+    }
+    return { stdout: '', stderr: '' };
+  };
+  const runtime = createDockerSandboxRuntime(runner as any, root);
+  assert.equal((await runtime.run('bot_restart', 'echo first')).exit_code, 0);
+  await runtime.stop('bot_restart');
+  assert.equal((await runtime.run('bot_restart', 'echo second')).exit_code, 0);
+  assert.equal(calls.filter((args) => args.includes('create')).length, 2);
+  assert.equal(calls.filter((args) => args[0] === '--no-input' && args[1] === 'start').length, 1);
+  assert.equal(calls.filter((args) => args.includes('exec')).length, 2);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('removing a Bot sandbox invalidates its in-memory ready state', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-remove-'));
+  const calls: string[][] = [];
+  const runner = async (_file: string, args: string[]) => {
+    calls.push(args);
+    return { stdout: '', stderr: '' };
+  };
+  const runtime = createDockerSandboxRuntime(runner as any, root);
+  await runtime.run('bot_remove', 'echo before');
+  await runtime.remove('bot_remove');
+  assert.ok(calls.some((args) => args[1] === 'rm' && args.includes('--force')));
+  assert.equal((await runtime.run('bot_remove', 'echo after')).exit_code, 0);
+  assert.equal(calls.filter((args) => args.includes('create')).length, 2);
+  await fs.rm(root, { recursive: true, force: true });
+});

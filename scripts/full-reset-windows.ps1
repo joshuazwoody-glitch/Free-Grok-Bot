@@ -151,6 +151,16 @@ foreach ($searchRoot in $searchRoots) {
 if ($legacyIndex -eq 0) {
   Write-Host 'No additional old extracted installations were found in Downloads, Desktop, Documents, or Programs.'
 }
+$backupNote = @"
+Free Grok Bot full-reset backup
+Created: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+
+This folder contains any old .env files, SQLite databases, chat history, Bot memories,
+Bot workspace directories, and runtime logs discovered during the reset. The new
+installation starts with a clean data folder. Previous API keys are not copied into
+the new profile. Keep these backups private because .env files may contain secrets.
+"@
+Set-Content -LiteralPath (Join-Path $BackupRoot 'BACKUP-INFO.txt') -Value $backupNote -Encoding UTF8
 
 Write-Step 'Installing the new version into one stable Windows location'
 New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null

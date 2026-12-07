@@ -5,6 +5,7 @@ import { env } from './env.js';
 import { userFromCookieHeader } from './lib/auth.js';
 import { vncAuthResponse } from './lib/des.js';
 import { orgo } from './orgo.js';
+import { localDesktopWebSocketUrl } from './local-desktop.js';
 import { screenFor } from './computer.js';
 import { viewerClosed, viewerOpened } from './idle.js';
 import { isAllowedVncOrigin } from './vnc-origin.js';
@@ -167,9 +168,18 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
   viewerOpened(userId, botId); // keeps this Bot's isolated computer awake while someone is watching
 
   try {
-    const { computerId, screenId } = await screenFor(userId, botId);
-    const { password } = await orgo.vncPassword(computerId);
-    const upUrl = `wss://www.orgo.ai/desktops/${computerId}/ws/websockify?token=${encodeURIComponent(password)}${screenId !== 'default' ? `&screen=${encodeURIComponent(screenId)}` : ''}`;
+    const target = await screenFor(userId, botId);
+    let password: string;
+    let upUrl: string;
+    if (target.runtime === 'docker-sbx') {
+      if (!target.desktopPort || !target.vncPassword) throw new Error('Local Docker desktop is missing its viewer port or authentication password');
+      password = target.vncPassword;
+      upUrl = localDesktopWebSocketUrl(target.desktopPort);
+    } else {
+      const credentials = await orgo.vncPassword(target.computerId);
+      password = credentials.password;
+      upUrl = `wss://www.orgo.ai/desktops/${target.computerId}/ws/websockify?token=${encodeURIComponent(password)}${target.screenId !== 'default' ? `&screen=${encodeURIComponent(target.screenId)}` : ''}`;
+    }
     upstream = new WebSocket(upUrl, ['binary']);
     upstream.on('message', (data: Buffer) => {
       if (!piping) return fromUp.push(Buffer.from(data));

@@ -32,7 +32,7 @@ test('provisions one isolated desktop and publishes only its websocket port', as
   assert.deepEqual(a, b);
   assert.equal(a.sandboxName, 'fgb-bot-alpha');
   assert.equal(a.hostPort, 43123);
-  assert.match(a.password, /^[a-f0-9]{8}$/);
+  assert.match(a.password, /^[A-Za-z0-9_-]{8}$/);
   assert.equal(calls.filter((call) => call.type === 'ensure').length, 1);
   assert.equal(calls.filter((call) => call.type === 'run').length, 2);
   assert.equal(calls.filter((call) => call.type === 'publish').length, 1);

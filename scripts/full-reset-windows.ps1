@@ -230,7 +230,9 @@ if ($sbx) {
 Write-Step 'Updating Desktop and Start Menu shortcuts'
 $desktop = [Environment]::GetFolderPath('Desktop')
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-$shortcutRoots = @($desktop, $startMenu) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+$taskbar = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+$publicDesktop = Join-Path $env:PUBLIC 'Desktop'
+$shortcutRoots = @($desktop, $startMenu, $taskbar, $publicDesktop) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
 $shell = New-Object -ComObject WScript.Shell
 foreach ($root in $shortcutRoots) {
   Get-ChildItem -LiteralPath $root -Filter '*.lnk' -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {

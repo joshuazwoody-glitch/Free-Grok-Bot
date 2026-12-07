@@ -122,6 +122,7 @@ $searchRoots = @(
   (Join-Path $env:USERPROFILE 'Downloads'),
   (Join-Path $env:USERPROFILE 'Desktop'),
   (Join-Path $env:USERPROFILE 'Documents'),
+  $env:LOCALAPPDATA,
   (Join-Path $env:LOCALAPPDATA 'Programs')
 ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
 

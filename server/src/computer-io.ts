@@ -2,8 +2,6 @@ import { orgo } from './orgo.js';
 import { runInBotSandbox } from './docker-sandbox.js';
 import { screenFor } from './computer.js';
 
-type Target = Awaited<ReturnType<typeof screenFor>>;
-
 function assertCoordinate(value: unknown, label: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 0 || n > 16384) throw new Error(`Invalid ${label} coordinate`);

@@ -39,12 +39,12 @@ export function createLocalDesktopRuntime(adapter: SandboxDesktopAdapter) {
       const password = localDesktopPassword(botId);
       const install = [
         'set -e',
-        'if ! command -v Xvfb >/dev/null 2>&1 || ! command -v x11vnc >/dev/null 2>&1 || ! command -v websockify >/dev/null 2>&1 || ! command -v xdotool >/dev/null 2>&1 || ! command -v scrot >/dev/null 2>&1; then',
+        'if ! command -v Xvfb >/dev/null 2>&1 || ! command -v x11vnc >/dev/null 2>&1 || ! command -v websockify >/dev/null 2>&1 || ! command -v xdotool >/dev/null 2>&1 || ! command -v scrot >/dev/null 2>&1 || ! command -v chromium >/dev/null 2>&1; then',
         '  if ! command -v apt-get >/dev/null 2>&1; then echo "This Docker Sandbox image does not provide apt-get; cannot install the local desktop packages."; exit 42; fi',
         '  sudo apt-get update',
-        '  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb xfce4 x11vnc websockify xdotool scrot dbus-x11',
+        '  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb xfce4 x11vnc websockify xdotool scrot dbus-x11 chromium',
         'fi',
-        'command -v Xvfb >/dev/null && command -v x11vnc >/dev/null && command -v websockify >/dev/null && command -v xdotool >/dev/null && command -v scrot',
+        'command -v Xvfb >/dev/null && command -v x11vnc >/dev/null && command -v websockify >/dev/null && command -v xdotool >/dev/null && command -v scrot && command -v chromium',
       ].join('\n');
       const installed = await adapter.run(botId, install, 290);
       if (installed.exit_code !== 0) throw new Error(`Could not install local desktop packages in sandbox ${sandbox.name}: ${installed.output.slice(-4000)}`);
@@ -55,11 +55,11 @@ export function createLocalDesktopRuntime(adapter: SandboxDesktopAdapter) {
         'if ! pgrep -f "^Xvfb :99 " >/dev/null; then nohup Xvfb :99 -screen 0 1280x800x24 -ac > /tmp/free-grok-bot/xvfb.log 2>&1 < /dev/null & fi',
         'for i in $(seq 1 30); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 1; done',
         '[ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb display :99 did not start"; exit 43; }',
-        'if ! pgrep -f "xfce4-session" >/dev/null; then nohup env DISPLAY=:99 dbus-launch --exit-with-session startxfce4 > /tmp/free-grok-bot/xfce.log 2>&1 < /dev/null & fi',
+        'if ! pgrep -x xfce4-session >/dev/null; then nohup env DISPLAY=:99 dbus-launch --exit-with-session startxfce4 > /tmp/free-grok-bot/xfce.log 2>&1 < /dev/null & fi',
         `x11vnc -storepasswd ${shellQuote(password)} "$HOME/.config/free-grok-bot/vnc.pass" >/dev/null`,
         'chmod 600 "$HOME/.config/free-grok-bot/vnc.pass"',
-        'if ! pgrep -f "x11vnc.*rfbport 5900" >/dev/null; then nohup x11vnc -display :99 -rfbauth "$HOME/.config/free-grok-bot/vnc.pass" -rfbport 5900 -forever -shared -listen 0.0.0.0 -noxdamage -repeat > /tmp/free-grok-bot/x11vnc.log 2>&1 < /dev/null & fi',
-        'if ! pgrep -f "websockify.*6080" >/dev/null; then nohup websockify 0.0.0.0:6080 127.0.0.1:5900 > /tmp/free-grok-bot/websockify.log 2>&1 < /dev/null & fi',
+        'if ! pgrep -x x11vnc >/dev/null; then nohup x11vnc -display :99 -rfbauth "$HOME/.config/free-grok-bot/vnc.pass" -rfbport 5900 -forever -shared -listen 0.0.0.0 -noxdamage -repeat > /tmp/free-grok-bot/x11vnc.log 2>&1 < /dev/null & fi',
+        'if ! pgrep -x websockify >/dev/null; then nohup websockify 0.0.0.0:6080 127.0.0.1:5900 > /tmp/free-grok-bot/websockify.log 2>&1 < /dev/null & fi',
         'for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/6080) >/dev/null 2>&1 && break; sleep 1; done',
         '(echo > /dev/tcp/127.0.0.1/6080) >/dev/null 2>&1 || { tail -40 /tmp/free-grok-bot/websockify.log; exit 44; }',
       ].join('\n');

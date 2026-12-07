@@ -8,9 +8,11 @@ on:
       - release/p0-clean
       - integration/local-grokbot-capabilities
       - integration/local-runtime-and-agent-features
+      - feat/local-docker-computers
   pull_request:
     paths:
       - 'installer.bat'
+      - 'reset-install.bat'
       - 'start.bat'
       - 'stop.bat'
       - 'Free-Grok-Bot.bat'
@@ -51,12 +53,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($script in @('scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1', 'scripts/setup-whisper.ps1')) {
+          foreach ($script in @('scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1', 'scripts/setup-whisper.ps1', 'scripts/full-reset-windows.ps1')) {
             $tokens = $null; $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count) { throw "PowerShell syntax errors in $script`: $($errors -join '; ')" }
           }
-          foreach ($file in @('installer.bat', 'start.bat', 'stop.bat', 'Free-Grok-Bot.bat', 'scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1', 'scripts/setup-whisper.ps1', 'scripts/local-whisper.py', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
+          foreach ($file in @('installer.bat', 'reset-install.bat', 'start.bat', 'stop.bat', 'Free-Grok-Bot.bat', 'scripts/start-windows.ps1', 'scripts/stop-windows.ps1', 'scripts/update-windows.ps1', 'scripts/setup-whisper.ps1', 'scripts/local-whisper.py', '.env.example', 'server/dist/index.js', 'web/dist/index.html')) {
             if (-not (Test-Path $file)) { throw "Required portable package file missing: $file" }
           }
           $installer = Get-Content installer.bat -Raw
@@ -72,6 +74,14 @@ jobs:
           $stopScript = Get-Content scripts/stop-windows.ps1 -Raw
           if ($stopScript -notmatch 'Stop-Process' -or -not $stopScript.Contains('server[\\/]dist[\\/]index')) { throw 'stop helper must validate and stop only the app server' }
           if ($installer -match 'XAI_API_KEY\s*=\s*[^\s#]') { throw 'Do not embed API credentials in installer.bat' }
+          $resetLauncher = Get-Content reset-install.bat -Raw
+          $resetScript = Get-Content scripts/full-reset-windows.ps1 -Raw
+          if ($resetLauncher -notmatch 'full-reset-windows\.ps1') { throw 'reset-install.bat must invoke the full reset PowerShell script' }
+          foreach ($required in @('LOCALAPPDATA', 'Get-CimInstance Win32_Process', 'server[\\/]+dist', 'Free-Grok-Bot-Backups', 'robocopy.exe', 'Free Grok Bot.lnk', 'sbx')) {
+            if ($resetScript -notmatch [regex]::Escape($required)) { throw "Full reset is missing required behavior: $required" }
+          }
+          if ($resetScript -notmatch 'Remove-Item -LiteralPath \$TargetRoot -Recurse -Force') { throw 'Full reset must replace the canonical old app folder after backing up user data' }
+          if ($resetScript -notmatch 'package\.json' -or $resetScript -notmatch 'package-lock\.json') { throw 'Full reset must verify it is installing an extracted full source package' }
       - name: Smoke-test background start and stop on Windows
         shell: pwsh
         run: |

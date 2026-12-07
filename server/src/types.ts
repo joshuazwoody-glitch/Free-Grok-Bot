@@ -173,7 +173,7 @@ export interface ComputerState {
   error: string | null;
   screens: { botId: string; screenId: string }[];
   /** Independent persistent computer state for each Bot; legacy shared-box fields remain for compatibility. */
-  bots?: { botId: string; orgoId: string | null; status: ComputerState['status']; error: string | null }[];
+  bots?: { botId: string; orgoId: string | null; runtime?: 'orgo' | 'docker-sbx'; sandboxName?: string | null; desktopPort?: number | null; status: ComputerState['status']; error: string | null }[];
 }
 
 export interface Toolkit {

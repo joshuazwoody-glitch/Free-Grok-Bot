@@ -22,7 +22,7 @@ echo.
 echo Old server copies will be stopped. Old settings and database data
 echo are backed up before the new install starts with a clean profile.
 echo.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\full-reset-windows.ps1" -SourceRoot "%~dp0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\full-reset-windows.ps1" -SourceRoot "%SOURCE_DIR%"
 if errorlevel 1 (
   echo.
   echo FULL RESET DID NOT COMPLETE. Read the error above.

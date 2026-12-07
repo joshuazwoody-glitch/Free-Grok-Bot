@@ -109,14 +109,17 @@ if errorlevel 1 (
 echo Docker Sandboxes CLI detected.
 echo Before using local Bot shells, sign in with: sbx login
 echo Review the network policy with: sbx policy ls
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform | Where-Object State -eq 'Enabled' | Out-Null"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$f=Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform; if ($f.State -eq 'Enabled') { exit 0 } else { exit 1 }"
 if not errorlevel 1 goto sbx_feature_ready
 choice /C YN /M "Enable Windows Hypervisor Platform for local Bot computers (administrator permission; restart may be required)"
 if errorlevel 2 goto sbx_feature_skipped
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$p=Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile -Command Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart'; exit $p.ExitCode"
-if errorlevel 1 echo WARNING: Hypervisor Platform was not enabled. Local Docker Sandboxes may not start until it is enabled.
-if errorlevel 1 goto sbx_feature_skipped
+if errorlevel 1 goto sbx_feature_failed
 echo Hypervisor Platform is enabled. Restart Windows if requested.
+goto sbx_feature_ready
+:sbx_feature_failed
+echo WARNING: Hypervisor Platform was not enabled. Local Docker Sandboxes may not start until it is enabled.
+goto sbx_feature_skipped
 :sbx_feature_ready
 echo Windows Hypervisor Platform is enabled.
 :sbx_feature_skipped

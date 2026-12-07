@@ -13,13 +13,15 @@ echo   1. Install or repair
 echo   2. Start Free Grok Bot
 echo   3. Stop Free Grok Bot
 echo   4. Open the web app
-echo   5. Exit
+echo   5. Full clean reinstall (new extracted ZIP)
+echo   6. Exit
 echo.
 echo Updates are available inside the app under Settings.
-echo Your .env, Bots, chats, and data are kept separate from app updates.
+echo Full reset backs up old data and installs one clean current copy.
 echo.
-choice /C 12345 /N /M "Choose an action [1-5]: "
-if errorlevel 5 goto done
+choice /C 123456 /N /M "Choose an action [1-6]: "
+if errorlevel 6 goto done
+if errorlevel 5 goto reset_app
 if errorlevel 4 goto open_app
 if errorlevel 3 goto stop_app
 if errorlevel 2 goto start_app
@@ -43,6 +45,10 @@ call "%~dp0stop.bat"
 set "TEAMMATES_NO_PAUSE="
 echo.
 pause
+goto menu
+
+:reset_app
+call "%~dp0reset-install.bat"
 goto menu
 
 :open_app

@@ -22,8 +22,15 @@ function localSessionSecret(): string {
   fs.mkdirSync(new URL('../../data/', import.meta.url), { recursive: true });
   if (fs.existsSync(path)) return fs.readFileSync(path, 'utf8').trim();
   const secret = randomBytes(48).toString('hex');
-  fs.writeFileSync(path, secret, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-  return secret;
+  try {
+    // Multiple test workers or server processes can initialize this module at once.
+    // Create the secret atomically; if another process wins, read the file it created.
+    fs.writeFileSync(path, secret, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    return secret;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    return fs.readFileSync(path, 'utf8').trim();
+  }
 }
 const modelProvider = process.env.MODEL_PROVIDER ?? (process.env.XAI_API_KEY ? 'xai' : process.env.GEMINI_API_KEY ? 'gemini' : 'ollama');
 const modelBaseUrl = modelProvider === 'ollama'

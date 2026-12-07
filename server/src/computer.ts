@@ -31,7 +31,7 @@ const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
 export function botBrowserCleanupCommand(botId: string, clearSingletonLocks = false, runtime: 'orgo' | 'docker-sbx' = 'orgo'): string {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(botId)) throw new Error('Invalid Bot ID for browser cleanup');
-  const profileRoot = runtime === 'docker-sbx' ? '/tmp/teammates' : BOX_ROOT;
+  const profileRoot = runtime === 'docker-sbx' ? '.free-grok-bot/browser' : BOX_ROOT;
   const profile = `${profileRoot}/profiles/${botId}`;
   const cleanupLocks = clearSingletonLocks ? `rm -f -- ${shellQuote(profile)}/Singleton*` : '';
   return [

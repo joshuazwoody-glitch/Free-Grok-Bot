@@ -6,7 +6,7 @@ import { env } from './env.js';
 
 const OWNER = 'joshuazwoody-glitch';
 const REPOSITORY = 'Free-Grok-Bot';
-const BRANCH = 'main';
+const BRANCH = process.env.UPDATE_BRANCH?.trim() || 'main';
 // Baseline for ZIP installs made immediately before the updater was introduced.
 const BASELINE_COMMIT = 'a1344a149da4b98b4fcabd86f26ef9948a709f71';
 const PROJECT_ROOT = fileURLToPath(new URL('../../', import.meta.url));

@@ -59,7 +59,7 @@ export function createLocalDesktopRuntime(adapter: SandboxDesktopAdapter) {
         `x11vnc -storepasswd ${shellQuote(password)} "$HOME/.config/free-grok-bot/vnc.pass" >/dev/null`,
         'chmod 600 "$HOME/.config/free-grok-bot/vnc.pass"',
         'if ! pgrep -x x11vnc >/dev/null; then nohup x11vnc -display :99 -rfbauth "$HOME/.config/free-grok-bot/vnc.pass" -rfbport 5900 -forever -shared -listen 0.0.0.0 -noxdamage -repeat > /tmp/free-grok-bot/x11vnc.log 2>&1 < /dev/null & fi',
-        'if ! pgrep -x websockify >/dev/null; then nohup websockify 0.0.0.0:6080 127.0.0.1:5900 > /tmp/free-grok-bot/websockify.log 2>&1 < /dev/null & fi',
+        'if ! (echo > /dev/tcp/127.0.0.1/6080) >/dev/null 2>&1; then nohup websockify 0.0.0.0:6080 127.0.0.1:5900 > /tmp/free-grok-bot/websockify.log 2>&1 < /dev/null & fi',
         'for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/6080) >/dev/null 2>&1 && break; sleep 1; done',
         '(echo > /dev/tcp/127.0.0.1/6080) >/dev/null 2>&1 || { tail -40 /tmp/free-grok-bot/websockify.log; exit 44; }',
       ].join('\n');

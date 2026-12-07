@@ -165,7 +165,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
       };
       try {
         const current = await list();
-        const existing = parseSandboxPublishedPort([current.stdout, current.stderr].join('\\n'), sandboxPort);
+        const existing = parseSandboxPublishedPort([current.stdout, current.stderr].filter(Boolean).join('\n'), sandboxPort);
         if (existing) return existing;
       } catch { /* Publish below; an empty mapping list is normal. */ }
       try {
@@ -175,12 +175,12 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
       } catch (error: any) {
         // A concurrent request may have published the same port. Verify before failing.
         const current = await list().catch(() => ({ stdout: '', stderr: '' }));
-        const existing = parseSandboxPublishedPort([current.stdout, current.stderr].join('\\n'), sandboxPort);
+        const existing = parseSandboxPublishedPort([current.stdout, current.stderr].filter(Boolean).join('\n'), sandboxPort);
         if (!existing) throw new Error(dockerSandboxErrorMessage(error, env.sbxCliPath));
         return existing;
       }
       const current = await list();
-      const hostPort = parseSandboxPublishedPort([current.stdout, current.stderr].join('\\n'), sandboxPort);
+      const hostPort = parseSandboxPublishedPort([current.stdout, current.stderr].filter(Boolean).join('\n'), sandboxPort);
       if (!hostPort) throw new Error(`Docker Sandbox port ${sandboxPort} was published but its loopback host port could not be read from sbx port ls.`);
       return hostPort;
     },

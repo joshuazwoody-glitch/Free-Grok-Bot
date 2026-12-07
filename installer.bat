@@ -7,9 +7,8 @@ echo ==========================================
 echo   Free Grok Bot - one-time installation
 echo ==========================================
 echo.
-echo For a full clean reinstall from a newly extracted ZIP, run reset-install.bat.
-echo It stops old app servers, backs up old data, installs one permanent new copy,
-echo and updates the Desktop/Start Menu shortcuts.
+echo For a full clean reinstall, download and extract a fresh Windows ZIP,
+echo then run reset-install.bat from that extracted folder. Do not run it here.
 
 where node >nul 2>nul
 if errorlevel 1 goto install_node
@@ -145,8 +144,8 @@ echo Keep this file private. Do not send it to anyone or upload it.
 start "" notepad.exe ".env"
 echo.
 echo Setup/build completed. After saving .env, double-click start.bat to launch.
-echo For a clean reinstall that replaces old launcher targets, run reset-install.bat.
-echo You only need to run installer.bat again when repairing this folder.
+echo For a clean reinstall that replaces old launcher targets, run reset-install.bat
+echo from a newly extracted ZIP. This installer only repairs the current folder.
 pause
 exit /b 0
 :node_version_error

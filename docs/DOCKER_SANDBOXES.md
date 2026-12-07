@@ -15,21 +15,15 @@ Free-Grok-Bot runs each Bot's **shell tool** inside a dedicated local Docker San
 
 Docker documents local Sandboxes for Windows 11 on 64-bit Intel/AMD systems. Local execution requires Windows Hypervisor Platform and a Docker account sign-in. Docker Desktop and Docker Engine are not required by the `sbx` CLI.
 
-1. In an elevated PowerShell window, enable the Windows Hypervisor Platform if it is not already enabled:
+1. Run `installer.bat`. It offers to install Docker's `sbx` CLI and, if needed, asks before enabling Windows Hypervisor Platform. Enabling the Windows feature opens a Windows administrator/UAC prompt and may require a restart. The installer does not change an existing Docker network policy.
+
+   If you skipped either prompt, install the CLI with `winget install -h Docker.sbx` and enable the Windows feature from an elevated PowerShell window:
 
    ```powershell
    Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All
    ```
 
-   Restart Windows if Windows requests it.
-
-2. Install the CLI:
-
-   ```powershell
-   winget install -h Docker.sbx
-   ```
-
-3. Open a new terminal and verify/sign in:
+2. Open a new terminal and verify/sign in:
 
    ```powershell
    sbx version

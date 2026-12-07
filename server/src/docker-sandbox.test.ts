@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { botSandboxWorkspace, createDockerSandboxRuntime, dockerSandboxName } from './docker-sandbox.js';
+import { botSandboxWorkspace, createDockerSandboxRuntime, dockerSandboxName, parseSandboxPublishedPort } from './docker-sandbox.js';
 
 test('each Bot receives a deterministic, valid, distinct sandbox name', () => {
   const a = dockerSandboxName('bot_alpha_123');
@@ -120,4 +120,12 @@ test('removing a Bot sandbox invalidates its in-memory ready state', async () =>
   assert.equal((await runtime.run('bot_remove', 'echo after')).exit_code, 0);
   assert.equal(calls.filter((args) => args.includes('create')).length, 2);
   await fs.rm(root, { recursive: true, force: true });
+});
+
+
+test('parses only loopback-published Docker Sandbox desktop ports', () => {
+  assert.equal(parseSandboxPublishedPort('127.0.0.1:43123->6080/tcp4', 6080), 43123);
+  assert.equal(parseSandboxPublishedPort(JSON.stringify([{ host_ip: '127.0.0.1', host_port: 43210, sandbox_port: 6080, protocol: 'tcp' }]), 6080), 43210);
+  assert.equal(parseSandboxPublishedPort(JSON.stringify([{ host_ip: '0.0.0.0', host_port: 43210, sandbox_port: 6080, protocol: 'tcp' }]), 6080), null);
+  assert.equal(parseSandboxPublishedPort('127.0.0.1:43123->5900/tcp4', 6080), null);
 });

@@ -66,9 +66,19 @@ The local core is intended to run with **no paid API keys**:
 
 “Free local mode” means the app does not require a paid model/computer API or subscription to run. It still uses your own PC, internet connection for installation/downloads, and Docker's local sandbox sign-in. Local Ollama quality and speed depend on your hardware and model choice; it is not identical to hosted Grok.
 
-## Windows portable test build
+## Windows install, repair, and full reset
 
-Extract the Windows ZIP and double-click `installer.bat` once. It checks Node.js, offers Docker Sandboxes setup, and prepares the app. The default `.env.example` uses Ollama and does not require API keys. Use `start.bat` and `stop.bat` for later runs. Optional provider keys belong in the private local `.env` file only.
+For a normal first install, extract the Windows ZIP and run `installer.bat`. It checks Node.js, offers Docker Sandboxes setup, and builds the app in the folder you extracted. The default `.env.example` uses Ollama and does not require API keys.
+
+**When replacing older copies or fixing stale shortcuts, use the full reset instead:**
+
+1. Download and extract the newest Windows ZIP into a new folder. Do not run the reset from an old install.
+2. Double-click `reset-install.bat` in that newly extracted folder.
+3. Type `RESET` when prompted. It stops matching Free Grok Bot server processes, backs up old `.env` and `data` folders from recognized installs in Downloads/Desktop/Documents/Programs, installs the new files into `%LOCALAPPDATA%\\Programs\\Free-Grok-Bot`, runs the new installer/build, and updates known Desktop/Start Menu shortcuts.
+4. Known old `start.bat`, `stop.bat`, and installer launchers are changed into forwarders to the canonical new install, so they no longer boot stale copies.
+5. The new install starts with a clean database and the local Ollama/Docker defaults. Old databases and settings are kept in `Documents\\Free-Grok-Bot-Backups`; they are not silently deleted. The reset separately asks before removing old `fgb-*` Docker microVMs.
+
+Use the new **Free Grok Bot** Desktop shortcut after reset. Do not launch random extracted copies from Downloads. Optional API keys from old `.env` files are backed up, not copied into the fresh profile; local mode stays the default.
 
 The CI Windows package verifies dependencies, SQLite, typecheck, production build, launcher scripts, and a real Windows app start/stop smoke test. **The Docker graphical desktop still needs a first-run test on your Windows machine with the local `sbx` CLI enabled**; the CI tests mock sandbox CLI behavior rather than booting a Windows microVM. Do not expose the local server to your network or public internet.
 

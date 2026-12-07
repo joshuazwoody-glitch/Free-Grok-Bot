@@ -1,7 +1,6 @@
 import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
 import { hub } from '../lib/hub.js';
-import { env } from '../env.js';
 import { BOX_ROOT, chromeProfilePattern, screenFor } from '../computer.js';
 import { clickBotComputer, dragBotComputer, keyBotComputer, runBotComputerCommand, screenshotBotComputer, scrollBotComputer, typeBotComputer } from '../computer-io.js';
 import { appendRow, getBotRow, listRoutines, toRoutine, describeCron } from '../store.js';
@@ -143,7 +142,7 @@ export const TOOLS: ToolDef[] = [
       const profile = `${profileRoot}/profiles/${ctx.botId}`;
       const command =
         `export DISPLAY=${target.runtime === 'docker-sbx' ? ':99' : ':99'}; mkdir -p ${profile}; ` +
-        `pgrep -f "${chromeProfilePattern(ctx.botId)}" >/dev/null || rm -f ${profile}/Singleton*; ` +
+        `pgrep -f "${chromeProfilePattern(ctx.botId, profileRoot)}" >/dev/null || rm -f ${profile}/Singleton*; ` +
         `BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"; ` +
         `[ -n "$BROWSER" ] || { echo "No supported browser is installed in this Bot computer."; exit 127; }; ` +
         `setsid nohup "$BROWSER" --no-sandbox --no-first-run --no-default-browser-check --disable-dev-shm-usage --password-store=basic ` +
@@ -170,7 +169,8 @@ export const TOOLS: ToolDef[] = [
       for (let i = 0; i < b64.length; i += 60000) {
         await runBotComputerCommand(ctx.userId, ctx.botId, `printf '%s' '${b64.slice(i, i + 60000)}' >> ${dir}/${name}.b64`, 30);
       }
-      await runBotComputerCommand(ctx.userId, ctx.botId, `base64 -d ${dir}/${name}.b64 > ${dir}/${name} && rm ${dir}/${name}.b64 && wc -c ${dir}/${name}`, 30);
+      const saved = await runBotComputerCommand(ctx.userId, ctx.botId, `base64 -d ${dir}/${name}.b64 > ${dir}/${name} && rm ${dir}/${name}.b64 && wc -c ${dir}/${name}`, 30);
+      if (!saved.success || saved.exit_code !== 0) throw new Error(saved.output || 'Could not save the file to the Bot computer.');
       return { output: JSON.stringify({ ok: true, path: `${dir}/${name}` }), summary: `Saved ${name}` };
     },
   },

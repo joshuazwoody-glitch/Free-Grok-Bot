@@ -138,7 +138,7 @@ export const TOOLS: ToolDef[] = [
     impl: async (a, ctx) => {
       const url = String(a.url).replace(/'/g, '%27');
       const target = await screenFor(ctx.userId, ctx.botId);
-      const profileRoot = target.runtime === 'docker-sbx' ? '/tmp/teammates' : BOX_ROOT;
+      const profileRoot = target.runtime === 'docker-sbx' ? '.free-grok-bot/browser' : BOX_ROOT;
       const profile = `${profileRoot}/profiles/${ctx.botId}`;
       const command =
         `export DISPLAY=${target.runtime === 'docker-sbx' ? ':99' : ':99'}; mkdir -p ${profile}; ` +
@@ -161,8 +161,7 @@ export const TOOLS: ToolDef[] = [
     impl: async (a, ctx) => {
       const name = String(a.filename).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file.txt';
       const target = await screenFor(ctx.userId, ctx.botId);
-      const root = target.runtime === 'docker-sbx' ? '/tmp/teammates' : BOX_ROOT;
-      const dir = `${root}/files/${ctx.botId}`;
+      const dir = target.runtime === 'docker-sbx' ? '.free-grok-bot/files' : `${BOX_ROOT}/files/${ctx.botId}`;
       const b64 = Buffer.from(String(a.content), 'utf8').toString('base64');
       // Chunk the base64 so very large files don't exceed a single command's size.
       await runBotComputerCommand(ctx.userId, ctx.botId, `mkdir -p ${dir} && : > ${dir}/${name}.b64`, 30);

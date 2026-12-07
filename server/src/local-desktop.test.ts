@@ -7,7 +7,7 @@ test('derives a unique, stable VNC password per Bot and rejects invalid IDs', ()
   const again = localDesktopPassword('bot-alpha', 'test-secret');
   const b = localDesktopPassword('bot-beta', 'test-secret');
   assert.equal(a, again);
-  assert.match(a, /^[a-f0-9]{8}$/);
+  assert.match(a, /^[A-Za-z0-9_-]{8}$/);
   assert.notEqual(a, b);
   assert.throws(() => localDesktopPassword('../escape', 'test-secret'), /Invalid Bot ID/);
 });

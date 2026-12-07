@@ -129,3 +129,52 @@ test('parses only loopback-published Docker Sandbox desktop ports', () => {
   assert.equal(parseSandboxPublishedPort(JSON.stringify([{ host_ip: '0.0.0.0', host_port: 43210, sandbox_port: 6080, protocol: 'tcp' }]), 6080), null);
   assert.equal(parseSandboxPublishedPort('127.0.0.1:43123->5900/tcp4', 6080), null);
 });
+
+
+test('reuses a loopback-only published desktop port', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-port-existing-'));
+  const calls: string[][] = [];
+  const runner = async (_file: string, args: string[]) => {
+    calls.push(args);
+    if (args.includes('port') && args.includes('ls')) {
+      return { stdout: JSON.stringify([{ host_ip: '127.0.0.1', host_port: 44321, sandbox_port: 6080, protocol: 'tcp' }]), stderr: '' };
+    }
+    return { stdout: '', stderr: '' };
+  };
+  const runtime = createDockerSandboxRuntime(runner as any, root);
+  assert.equal(await runtime.publishPort('bot_port_existing', 6080), 44321);
+  assert.equal(calls.some((args) => args.includes('publish')), false);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('publishes a missing desktop port and requires an explicit loopback mapping', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-port-new-'));
+  const calls: string[][] = [];
+  let published = false;
+  const runner = async (_file: string, args: string[]) => {
+    calls.push(args);
+    if (args.includes('publish')) published = true;
+    if (args.includes('port') && args.includes('ls')) {
+      return { stdout: published ? JSON.stringify([{ host_ip: '127.0.0.1', host_port: 45555, sandbox_port: 6080, protocol: 'tcp' }]) : '[]', stderr: '' };
+    }
+    return { stdout: '', stderr: '' };
+  };
+  const runtime = createDockerSandboxRuntime(runner as any, root);
+  assert.equal(await runtime.publishPort('bot_port_new', 6080), 45555);
+  const publish = calls.find((args) => args.includes('publish'))!;
+  assert.equal(publish.at(-1), '6080');
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test('refuses to accept a desktop port bound to a non-loopback interface', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-port-public-'));
+  const runner = async (_file: string, args: string[]) => {
+    if (args.includes('port') && args.includes('ls')) {
+      return { stdout: JSON.stringify([{ host_ip: '0.0.0.0', host_port: 45556, sandbox_port: 6080, protocol: 'tcp' }]), stderr: '' };
+    }
+    return { stdout: '', stderr: '' };
+  };
+  const runtime = createDockerSandboxRuntime(runner as any, root);
+  await assert.rejects(runtime.publishPort('bot_port_public', 6080), /could not be read/);
+  await fs.rm(root, { recursive: true, force: true });
+});

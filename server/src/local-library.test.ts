@@ -11,6 +11,7 @@ test('validates local Library paths and rejects traversal and Windows separators
   assert.equal(safeLibraryRelativePath('../secret'), null);
   assert.equal(safeLibraryRelativePath('reports/../../secret'), null);
   assert.equal(safeLibraryRelativePath('reports\\secret.txt'), null);
+  assert.equal(safeLibraryRelativePath('C:secret.txt'), null);
   assert.equal(safeLibraryRelativePath('reports\u0000secret'), null);
 });
 

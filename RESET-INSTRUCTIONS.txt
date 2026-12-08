@@ -1,0 +1,27 @@
+FREE GROK BOT — FULL WINDOWS RESET
+
+Use this when old extracted folders, background servers, or shortcuts are opening an outdated copy.
+
+1. Download the newest Free-Grok-Bot-Windows ZIP.
+2. Extract it into a NEW folder (do not extract over an old folder).
+3. Double-click reset-install.bat in the newly extracted folder.
+4. Type RESET when prompted.
+5. Let the installer finish. Approve Docker sbx / Windows Hypervisor setup if you want local Bot computers.
+6. Use the new "Free Grok Bot" Desktop shortcut.
+
+What the reset does:
+- Stops old Free Grok Bot Node server processes.
+- Backs up .env, data (SQLite chats/Bots/memories and Bot workspaces), and runtime logs from the canonical installation and recognized old extracted installs.
+- Installs the new app in %LOCALAPPDATA%\Programs\Free-Grok-Bot.
+- Rebuilds dependencies and the web/server production build.
+- Repoints known Desktop, Start Menu, and taskbar shortcuts to the new install.
+- Converts known old BAT launchers into forwarders to the new install.
+- Asks before removing old fgb-* Docker Bot microVMs.
+
+The reset starts with a clean database and local Ollama + Docker defaults. Previous API keys are backed up in .env files but are NOT copied into the new profile. Old data backups are saved under Documents\Free-Grok-Bot-Backups. Keep those backups private. Do not delete them until you are sure you no longer need the old chats/files/settings.
+
+Important:
+- Run reset-install.bat only from a newly extracted ZIP. Running it from the installed app is blocked.
+- After reset, use the Desktop shortcut. Old folders remain for recovery, but their normal launchers forward to the new copy.
+- Local Docker Sandbox boot/viewer still requires Docker's sbx CLI sign-in and Windows Hypervisor Platform.
+- Ollama must be installed separately and have qwen3:4b pulled for local AI replies.

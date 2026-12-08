@@ -26,6 +26,47 @@ export function botSandboxWorkspace(botId: string, root = path.resolve(path.dirn
 type CommandResult = { stdout: string; stderr: string };
 type Runner = (file: string, args: string[], options: { timeout: number; maxBuffer: number; windowsHide: boolean }) => Promise<CommandResult>;
 
+function dockerSandboxErrorMessage(error: any, cliPath: string): string {
+  const message = String(error?.message ?? error ?? 'Docker Sandboxes command failed');
+  if (error?.code === 'ENOENT' || /spawn .* ENOENT/i.test(message)) {
+    return `Docker Sandboxes CLI "${cliPath}" was not found. Run installer.bat and choose the Docker Sandboxes setup option, or install Docker's sbx CLI and restart Free Grok Bot.`;
+  }
+  if (/not logged in|not authenticated|unauthori[sz]ed|login required|authentication required/i.test(message)) {
+    return 'Docker Sandboxes is not signed in. Open a terminal and run: sbx login. Then restart Free Grok Bot.';
+  }
+  if (/policy.*(missing|not found|not initialized)|no network policy/i.test(message)) {
+    return 'Docker Sandboxes has no network policy configured. Review the available policies with: sbx policy ls. Choose a policy deliberately, then retry.';
+  }
+  return message.slice(-6000);
+}
+
+/** Parse sbx port-list output without assuming one CLI presentation format. */
+export function parseSandboxPublishedPort(output: string, sandboxPort: number): number | null {
+  const trimmed = output.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    const rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.ports) ? parsed.ports : [];
+    for (const row of rows) {
+      const guest = Number(row.sandbox_port ?? row.container_port ?? row.target_port);
+      const host = Number(row.host_port ?? row.published_port);
+      const hostIp = String(row.host_ip ?? row.hostIp ?? '');
+      if (guest === sandboxPort && Number.isInteger(host) && host > 0 && hostIp === '127.0.0.1') return host;
+    }
+  } catch { /* sbx versions may print a table instead of JSON */ }
+  const patterns = [
+    new RegExp('127\\.0\\.0\\.1:(\\d+)\\s*[-=]?>\\s*' + sandboxPort + '(?:/tcp\\d*)?', 'i'),
+  ];
+  for (const pattern of patterns) {
+    const match = trimmed.match(pattern);
+    if (match) {
+      const port = Number(match[1]);
+      if (Number.isInteger(port) && port > 0 && port <= 65535) return port;
+    }
+  }
+  return null;
+}
+
 const defaultRunner: Runner = async (file, args, options) => {
   try {
     const result = await execFile(file, args, { ...options, encoding: 'utf8' }) as { stdout: string; stderr: string };
@@ -63,6 +104,9 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
         } catch (error: any) {
           // A previous server process may already have created this deterministic Bot sandbox.
           if (!/already exists|already created|name.*in use/i.test(String(error?.message ?? error))) throw error;
+          // sbx has no "start" subcommand in the installed CLI. "sbx exec"
+          // automatically starts a stopped sandbox, so mark it known and let
+          // the first command wake it without invoking an unsupported verb.
           ready.add(name);
         }
       })();
@@ -73,28 +117,99 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
     return { name, workspace };
   }
 
+
   async function stop(botId: string): Promise<void> {
     const name = dockerSandboxName(botId);
+    await creating.get(name)?.catch(() => {});
     try {
       await runner(env.sbxCliPath, ['--no-input', 'stop', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
     } catch (error: any) {
       if (!/not found|does not exist|no sandbox|already stopped/i.test(String(error?.message ?? error))) throw error;
+    } finally {
+      // A stopped sandbox is not ready for sbx exec; the next use must start it again.
+      ready.delete(name);
     }
   }
 
   return {
-    async run(botId: string, command: string, timeoutSeconds = 120): Promise<{ exit_code: number; output: string }> {
+    async ensureBotSandbox(botId: string): Promise<{ name: string; workspace: string }> {
+      try {
+        const result = await ensure(botId);
+        // "sbx exec" starts stopped sandboxes automatically; avoid the unsupported
+        // "sbx start" verb (not present in the installed Docker Sandboxes CLI).
+        ready.add(result.name);
+        return result;
+      } catch (error: any) {
+        throw new Error(dockerSandboxErrorMessage(error, env.sbxCliPath));
+      }
+    },
+    async publishPort(botId: string, sandboxPort: number): Promise<number> {
+      if (!Number.isInteger(sandboxPort) || sandboxPort < 1 || sandboxPort > 65535) throw new Error('Invalid sandbox port');
+      const { name } = await ensure(botId);
+      const list = async () => {
+        try {
+          return await runner(env.sbxCliPath, ['--no-input', 'port', 'ls', name, '--json'], {
+            timeout: 30_000, maxBuffer: 256 * 1024, windowsHide: true,
+          });
+        } catch {
+          return runner(env.sbxCliPath, ['--no-input', 'port', 'ls', name], {
+            timeout: 30_000, maxBuffer: 256 * 1024, windowsHide: true,
+          });
+        }
+      };
+      try {
+        const current = await list();
+        const existing = parseSandboxPublishedPort([current.stdout, current.stderr].filter(Boolean).join('\n'), sandboxPort);
+        if (existing) return existing;
+      } catch { /* Publish below; an empty mapping list is normal. */ }
+      try {
+        await runner(env.sbxCliPath, ['--no-input', 'port', 'publish', name, String(sandboxPort)], {
+          timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true,
+        });
+      } catch (error: any) {
+        // A concurrent request may have published the same port. Verify before failing.
+        const current = await list().catch(() => ({ stdout: '', stderr: '' }));
+        const existing = parseSandboxPublishedPort([current.stdout, current.stderr].filter(Boolean).join('\n'), sandboxPort);
+        if (!existing) throw new Error(dockerSandboxErrorMessage(error, env.sbxCliPath));
+        return existing;
+      }
+      const current = await list();
+      const hostPort = parseSandboxPublishedPort([current.stdout, current.stderr].filter(Boolean).join('\n'), sandboxPort);
+      if (!hostPort) throw new Error(`Docker Sandbox port ${sandboxPort} was published but its loopback host port could not be read from sbx port ls.`);
+      return hostPort;
+    },
+    async run(botId: string, command: string, timeoutSeconds = 120, maxOutputChars = 20000): Promise<{ exit_code: number; output: string }> {
       if (typeof command !== 'string' || !command.trim()) throw new Error('A non-empty shell command is required');
       const timeout = Math.min(Math.max(Math.floor(timeoutSeconds), 1), 290) * 1000;
-      const { name } = await ensure(botId);
+      let name: string;
       try {
-        const result = await runner(env.sbxCliPath, ['--no-input', 'exec', '--no-progress', name, 'bash', '-lc', command], {
+        ({ name } = await ensure(botId));
+      } catch (error: any) {
+        return { exit_code: error?.code === 'ENOENT' ? 127 : 1, output: dockerSandboxErrorMessage(error, env.sbxCliPath) };
+      }
+      const args = ['--no-input', 'exec', '--no-progress', name, 'bash', '-lc', command];
+      try {
+        const result = await runner(env.sbxCliPath, args, {
           timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
         });
-        return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-20000) };
+        return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-maxOutputChars) };
       } catch (error: any) {
+        // Sandboxes can be stopped outside the app (or after a Windows sleep/reboot).
+        // Recover once rather than leaving this Bot permanently broken until reinstall.
+        if (/not running|stopped sandbox|sandbox.*stopped/i.test(String(error?.message ?? error))) {
+          try {
+            // Retry exec directly: the CLI automatically starts stopped sandboxes.
+            ready.add(name);
+            const result = await runner(env.sbxCliPath, args, {
+              timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
+            });
+            return { exit_code: 0, output: [result.stdout, result.stderr].filter(Boolean).join('\n').slice(-maxOutputChars) };
+          } catch (retryError: any) {
+            error = retryError;
+          }
+        }
         const code = typeof error?.code === 'number' ? error.code : 1;
-        return { exit_code: code, output: String(error?.message ?? error).slice(-20000) };
+        return { exit_code: code, output: dockerSandboxErrorMessage(error, env.sbxCliPath).slice(-maxOutputChars) };
       }
     },
     stop,
@@ -102,15 +217,19 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
       const name = dockerSandboxName(botId);
       try { await stop(botId); } catch { /* stop may report already stopped */ }
       try {
-        await runner(env.sbxCliPath, ['--no-input', 'rm', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
+        await runner(env.sbxCliPath, ['--no-input', 'rm', '--force', name], { timeout: 60_000, maxBuffer: 256 * 1024, windowsHide: true });
       } catch (error: any) {
         if (!/not found|does not exist|no sandbox/i.test(String(error?.message ?? error))) throw error;
+      } finally {
+        ready.delete(name);
       }
     },
   };
 }
 
 const runtime = createDockerSandboxRuntime();
+export const ensureBotSandbox = runtime.ensureBotSandbox;
+export const publishBotSandboxPort = runtime.publishPort;
 export const runInBotSandbox = runtime.run;
 export const stopBotSandbox = runtime.stop;
 export const removeBotSandbox = runtime.remove;

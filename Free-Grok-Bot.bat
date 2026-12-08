@@ -16,7 +16,7 @@ echo   4. Open the web app
 echo   5. Exit
 echo.
 echo Updates are available inside the app under Settings.
-echo Your .env, Bots, chats, and data are kept separate from app updates.
+echo For a full reset, extract a fresh ZIP and run reset-install.bat there.
 echo.
 choice /C 12345 /N /M "Choose an action [1-5]: "
 if errorlevel 5 goto done

@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { botSandboxWorkspace } from './docker-sandbox.js';
+import { listLocalLibraryFiles, readLocalLibraryFile, safeLibraryRelativePath } from './local-library.js';
 import { db, now } from './db.js';
 import { env } from './env.js';
 import './db-config.js';
@@ -244,20 +246,13 @@ configApi.post('/bots/:id/compact', async (c) => {
   return c.json({ itemsBefore: before, itemsAfter: after, compacted: after !== before });
 });
 
-// ---------- library: files under BOX_ROOT/files/<botId> on the bot's computer ----------
+// ---------- library: files inside each Bot's isolated computer/workspace ----------
 
 const LIB_ROOT = `${BOX_ROOT}/files`;
+const LOCAL_LIB_ROOT = '.free-grok-bot/files';
+const safeRel = safeLibraryRelativePath;
+const shq = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 
-function safeRel(p: string | undefined): string | null {
-  const rel = (p ?? '').replace(/^\/+|\/+$/g, '');
-  if (!rel) return '';
-  if (rel.split('/').some((s) => !s || s === '.' || s === '..') || /[\0\n\r]/.test(rel)) return null;
-  return rel;
-}
-
-const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
-/** Parse `ls -la --time-style=+%s` output. */
 export function parseLs(out: string): LibraryFile[] {
   const files: LibraryFile[] = [];
   for (const line of out.split('\n')) {
@@ -271,13 +266,16 @@ export function parseLs(out: string): LibraryFile[] {
   return files.sort((a, b) => Number(b.isDir) - Number(a.isDir) || b.modifiedAt - a.modifiedAt);
 }
 
-/** The bot's computer id if it is awake (or `wake` is set), plus the bot's leased screen if it has one. */
-async function boxFor(userId: string, botId: string, wake: boolean): Promise<{ computerId: string; screenId: string } | null> {
-  const comp = botComputerState(userId, botId);
-  let computerId: string | null = comp?.status === 'running' ? comp.orgoId : null;
-  if (!computerId && wake) computerId = await ensureBotComputer(userId, botId);
-  if (!computerId) return null;
-  return { computerId, screenId: 'default' };
+async function boxFor(userId: string, botId: string, wake: boolean) {
+  let comp = botComputerState(userId, botId);
+  if ((!comp || comp.status !== 'running') && wake) {
+    await ensureBotComputer(userId, botId);
+    comp = botComputerState(userId, botId);
+  }
+  if (!comp || comp.status !== 'running') return null;
+  if (comp.runtime === 'docker-sbx') return { runtime: 'docker-sbx' as const, computerId: null, screenId: 'default' };
+  if (!comp.orgoId) return null;
+  return { runtime: 'orgo' as const, computerId: comp.orgoId, screenId: 'default' };
 }
 
 configApi.get('/bots/:id/files', async (c) => {
@@ -289,12 +287,46 @@ configApi.get('/bots/:id/files', async (c) => {
   try {
     const box = await boxFor(user.id, b.id, c.req.query('wake') === '1');
     if (!box) return c.json({ status: 'asleep', path: rel, files: [] });
+    if (box.runtime === 'docker-sbx') {
+      const root = `${botSandboxWorkspace(b.id)}/${LOCAL_LIB_ROOT}`;
+      const files = await listLocalLibraryFiles(root, rel);
+      return c.json({ status: 'ok', path: rel, files });
+    }
     const dir = `${LIB_ROOT}/${b.id}${rel ? `/${rel}` : ''}`;
-    const r = await orgo.bash(box.computerId, box.screenId, `mkdir -p ${shq(`${LIB_ROOT}/${b.id}`)} && ls -la --time-style=+%s ${shq(dir)} 2>&1`, 30);
+    const r = await orgo.bash(box.computerId!, box.screenId, `mkdir -p ${shq(`${LIB_ROOT}/${b.id}`)} && ls -la --time-style=+%s ${shq(dir)} 2>&1`, 30);
     if (r.exit_code !== 0) return c.json({ status: 'error', path: rel, files: [], error: (r.output ?? '').slice(0, 300) });
     return c.json({ status: 'ok', path: rel, files: parseLs(r.output ?? '') });
   } catch (e: any) {
     return c.json({ status: 'error', path: rel, files: [], error: String(e?.message ?? e).slice(0, 300) });
+  }
+});
+
+configApi.get('/bots/:id/files/content', async (c) => {
+  const user = c.get('user');
+  const b = ownBot(user.id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  const rel = safeRel(c.req.query('path'));
+  if (!rel) return c.json({ error: 'bad path' }, 400);
+  try {
+    const box = await boxFor(user.id, b.id, true);
+    if (!box) return c.json({ error: 'computer unavailable' }, 409);
+    if (box.runtime === 'orgo') {
+      const r: any = await orgo.exportFile(box.computerId!, `${LIB_ROOT}/${b.id}/${rel}`);
+      const url = r?.url ?? r?.file?.url ?? r?.download_url;
+      if (!url) return c.json({ error: 'export returned no link' }, 502);
+      return c.redirect(url, 302);
+    }
+    const root = `${botSandboxWorkspace(b.id)}/${LOCAL_LIB_ROOT}`;
+    const data = await readLocalLibraryFile(root, rel);
+    const filename = rel.split('/').at(-1)!.replace(/[\r\n"]/g, '_');
+    return c.body(data, 200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+  } catch (e: any) {
+    return c.json({ error: String(e?.message ?? e).slice(0, 300) }, 502);
   }
 });
 
@@ -308,7 +340,11 @@ configApi.post('/bots/:id/files/download', async (c) => {
   try {
     const box = await boxFor(user.id, b.id, true);
     if (!box) return c.json({ error: 'computer unavailable' }, 409);
-    const r: any = await orgo.exportFile(box.computerId, `${LIB_ROOT}/${b.id}/${rel}`);
+    if (box.runtime === 'docker-sbx') {
+      const url = `/api/bots/${encodeURIComponent(b.id)}/files/content?path=${encodeURIComponent(rel)}`;
+      return c.json({ url });
+    }
+    const r: any = await orgo.exportFile(box.computerId!, `${LIB_ROOT}/${b.id}/${rel}`);
     const url = r?.url ?? r?.file?.url ?? r?.download_url;
     if (!url) return c.json({ error: 'export returned no link' }, 502);
     return c.json({ url });
@@ -342,7 +378,7 @@ configApi.post('/bots/:id/screen/reset', async (c) => {
   const b = ownBot(user.id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const comp = botComputerState(user.id, b.id);
-  if (!comp?.orgoId || comp.status !== 'running') return c.json({ error: 'Wake this Bot computer first' }, 409);
+  if (!comp || comp.status !== 'running') return c.json({ error: 'Wake this Bot computer first' }, 409);
   if (viewerCount(b.id) > 0) return c.json({ error: 'Close this Bot desktop viewer before resetting its browser.' }, 409);
   if (isBotStopping(b.id)) return c.json({ error: 'This Bot is already stopping.' }, 409);
   try {

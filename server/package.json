@@ -19,7 +19,7 @@
     "test:approval-batch": "node --import tsx --test src/agent/approval-batch.test.ts",
     "test:model-providers": "node --import tsx --test src/model-providers.test.ts",
     "test:alarms": "node --import tsx --test src/alarms.test.ts",
-    "test:docker-sandbox": "node --import tsx --test src/docker-sandbox.test.ts",
+    "test:docker-sandbox": "node --import tsx --test src/docker-sandbox.test.ts src/local-desktop.test.ts src/local-library.test.ts",
     "test:routine-runs": "node --import tsx --test src/routines.test.ts"
   },
   "devDependencies": {

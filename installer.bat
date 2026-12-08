@@ -6,6 +6,9 @@ title Free Grok Bot - first-time setup
 echo ==========================================
 echo   Free Grok Bot - one-time installation
 echo ==========================================
+echo.
+echo For a full clean reinstall, download and extract a fresh Windows ZIP,
+echo then run reset-install.bat from that extracted folder. Do not run it here.
 
 where node >nul 2>nul
 if errorlevel 1 goto install_node
@@ -90,6 +93,41 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
+echo Checking the local Docker Sandboxes runtime...
+where sbx >nul 2>nul
+if not errorlevel 1 goto sbx_ready
+choice /C YN /M "Install Docker Sandboxes CLI now (recommended for isolated local Bot computers)"
+if errorlevel 2 goto sbx_skipped
+where winget >nul 2>nul
+if errorlevel 1 (
+  echo WARNING: winget was not found. Install Docker's sbx CLI later, then run sbx login.
+  goto sbx_skipped
+)
+winget install -h Docker.sbx
+if errorlevel 1 (
+  echo WARNING: Docker Sandboxes CLI installation did not complete. You can retry later.
+  goto sbx_skipped
+)
+:sbx_ready
+echo Docker Sandboxes CLI detected.
+echo Before using local Bot shells, sign in with: sbx login
+echo Review the network policy with: sbx policy ls
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$f=Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform; if ($f.State -eq 'Enabled') { exit 0 } else { exit 1 }"
+if not errorlevel 1 goto sbx_feature_ready
+choice /C YN /M "Enable Windows Hypervisor Platform for local Bot computers (administrator permission; restart may be required)"
+if errorlevel 2 goto sbx_feature_skipped
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$p=Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile -Command Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All -NoRestart'; exit $p.ExitCode"
+if errorlevel 1 goto sbx_feature_failed
+echo Hypervisor Platform is enabled. Restart Windows if requested.
+goto sbx_feature_ready
+:sbx_feature_failed
+echo WARNING: Hypervisor Platform was not enabled. Local Docker Sandboxes may not start until it is enabled.
+goto sbx_feature_skipped
+:sbx_feature_ready
+echo Windows Hypervisor Platform is enabled.
+:sbx_feature_skipped
+:sbx_skipped
+echo.
 echo Optional: install offline speech dictation (Python 3.11 and a model download).
 choice /C YN /M "Install offline dictation now"
 if errorlevel 2 goto whisper_skipped
@@ -106,7 +144,8 @@ echo Keep this file private. Do not send it to anyone or upload it.
 start "" notepad.exe ".env"
 echo.
 echo Setup/build completed. After saving .env, double-click start.bat to launch.
-echo You only need to run installer.bat again when updating or repairing the installation.
+echo For a clean reinstall that replaces old launcher targets, run reset-install.bat
+echo from a newly extracted ZIP. This installer only repairs the current folder.
 pause
 exit /b 0
 :node_version_error

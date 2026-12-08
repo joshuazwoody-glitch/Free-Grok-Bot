@@ -11,7 +11,7 @@ import { allLive, appendRow, clearConversation, emitBot, getBot, getLive, getRow
 import { enqueue, isBotBusy, isBotStopping, resumeBot, resolveApproval, stopBotAndWait } from './agent/loop.js';
 import { botComputerState, deleteBotComputer, ensureBotComputer, refreshComputer, suspendBotComputer, terminateBotBrowser } from './computer.js';
 import { viewerCount } from './idle.js';
-import { orgo } from './orgo.js';
+import { screenshotBotComputer } from './computer-io.js';
 import { catalog, connectedToolkits, deleteConnection, disconnect, googleProfile, startConnect, startGoogleLogin, toolkitInfo } from './composio.js';
 import { listRoutineRuns, runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
 import { deleteEventTrigger } from './triggers.js';
@@ -400,9 +400,9 @@ api.get('/bots/:id/screenshot', async (c) => {
   const b = ownBot(user.id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const comp = botComputerState(user.id, b.id);
-  if (!comp?.orgoId || comp.status !== 'running') return c.body(null, 204);
+  if (!comp || comp.status !== 'running') return c.body(null, 204);
   try {
-    const s = await orgo.screenshot(comp.orgoId, 'default');
+    const s = await screenshotBotComputer(user.id, b.id);
     const b64 = s.image.replace(/^data:[^,]+,/, '');
     return c.body(Buffer.from(b64, 'base64'), 200, { 'Content-Type': s.mime_type ?? 'image/jpeg', 'Cache-Control': 'no-store' });
   } catch {

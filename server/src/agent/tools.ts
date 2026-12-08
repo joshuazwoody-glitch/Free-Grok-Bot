@@ -1,10 +1,8 @@
 import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
 import { hub } from '../lib/hub.js';
-import { orgo } from '../orgo.js';
-import { env } from '../env.js';
-import { runInBotSandbox } from '../docker-sandbox.js';
 import { BOX_ROOT, chromeProfilePattern, screenFor } from '../computer.js';
+import { clickBotComputer, dragBotComputer, keyBotComputer, runBotComputerCommand, screenshotBotComputer, scrollBotComputer, typeBotComputer } from '../computer-io.js';
 import { appendRow, getBotRow, listRoutines, toRoutine, describeCron } from '../store.js';
 import { executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
 import { nativeToolDecision } from './native-policy.js';
@@ -47,9 +45,9 @@ interface ToolDef {
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
 async function shot(ctx: ToolCtx, caption: string): Promise<ToolResult> {
-  const { computerId, screenId } = await screenFor(ctx.userId, ctx.botId);
+  await screenFor(ctx.userId, ctx.botId);
   await new Promise((r) => setTimeout(r, 700));
-  const s = await orgo.screenshot(computerId, screenId);
+  const s = await screenshotBotComputer(ctx.userId, ctx.botId);
   const mime = s.mime_type ?? 'image/png';
   const url = s.image.startsWith('data:') ? s.image : `data:${mime};base64,${s.image}`;
   return {
@@ -59,11 +57,6 @@ async function shot(ctx: ToolCtx, caption: string): Promise<ToolResult> {
     ],
     summary: caption,
   };
-}
-
-async function onScreen<T>(ctx: ToolCtx, fn: (computerId: string, screenId: string) => Promise<T>) {
-  const { computerId, screenId } = await screenFor(ctx.userId, ctx.botId);
-  return fn(computerId, screenId);
 }
 
 function botByName(userId: string, name: string) {
@@ -86,7 +79,7 @@ export const TOOLS: ToolDef[] = [
     activity: 'on_its_computer',
     label: 'Clicking on screen',
     impl: async (a, ctx) => {
-      await onScreen(ctx, (c, s) => orgo.click(c, s, { x: a.x, y: a.y, button: a.button ?? 'left', double: !!a.double }));
+      await clickBotComputer(ctx.userId, ctx.botId, { x: a.x, y: a.y, button: a.button ?? 'left', double: !!a.double });
       return shot(ctx, `Clicked (${a.x}, ${a.y}).`);
     },
   },
@@ -98,7 +91,7 @@ export const TOOLS: ToolDef[] = [
     label: 'Typing',
     impl: async (a, ctx) => {
       const text = String(a.text);
-      for (let i = 0; i < text.length; i += 1500) await onScreen(ctx, (c, s) => orgo.type(c, s, text.slice(i, i + 1500)));
+      for (let i = 0; i < text.length; i += 1500) await typeBotComputer(ctx.userId, ctx.botId, text.slice(i, i + 1500));
       return shot(ctx, `Typed ${text.length} characters.`);
     },
   },
@@ -110,7 +103,7 @@ export const TOOLS: ToolDef[] = [
     label: 'Pressing keys',
     impl: async (a, ctx) => {
       const keys = String(a.keys).split('+').map((k) => (k.length === 1 ? k.toLowerCase() : k)).join('+');
-      await onScreen(ctx, (c, s) => orgo.key(c, s, keys));
+      await keyBotComputer(ctx.userId, ctx.botId, keys);
       return shot(ctx, `Pressed ${keys}.`);
     },
   },
@@ -121,7 +114,7 @@ export const TOOLS: ToolDef[] = [
     activity: 'on_its_computer',
     label: 'Scrolling',
     impl: async (a, ctx) => {
-      await onScreen(ctx, (c, s) => orgo.scroll(c, s, { x: a.x, y: a.y, direction: a.direction, amount: a.amount ?? 3 }));
+      await scrollBotComputer(ctx.userId, ctx.botId, { x: a.x, y: a.y, direction: a.direction, amount: a.amount ?? 3 });
       return shot(ctx, `Scrolled ${a.direction}.`);
     },
   },
@@ -132,7 +125,7 @@ export const TOOLS: ToolDef[] = [
     activity: 'on_its_computer',
     label: 'Dragging',
     impl: async (a, ctx) => {
-      await onScreen(ctx, (c, s) => orgo.drag(c, s, a));
+      await dragBotComputer(ctx.userId, ctx.botId, a);
       return shot(ctx, 'Dragged.');
     },
   },
@@ -144,38 +137,39 @@ export const TOOLS: ToolDef[] = [
     label: 'Browsing a site',
     impl: async (a, ctx) => {
       const url = String(a.url).replace(/'/g, '%27');
-      await onScreen(ctx, (c, s) => {
-        const display = s === 'default' ? ':99' : `:${s.replace('screen-', '')}`;
-        const profile = `${BOX_ROOT}/profiles/${ctx.botId}`;
-        // Reuse the bot's running Chrome if present (opens a new tab), else start one detached.
-        return orgo.bash(
-          c,
-          s,
-          `export DISPLAY=${display}; mkdir -p ${profile}; pgrep -f "${chromeProfilePattern(ctx.botId)}" >/dev/null || rm -f ${profile}/Singleton*; ` +
-            `setsid nohup google-chrome --no-sandbox --no-first-run --no-default-browser-check --disable-dev-shm-usage --password-store=basic ` +
-            `--user-data-dir=${profile} --start-maximized '${url}' >/tmp/chrome-${ctx.botId}.log 2>&1 < /dev/null & sleep 4; echo ok`,
-          40,
-        );
-      });
+      const target = await screenFor(ctx.userId, ctx.botId);
+      const profileRoot = target.runtime === 'docker-sbx' ? '.free-grok-bot/browser' : BOX_ROOT;
+      const profile = `${profileRoot}/profiles/${ctx.botId}`;
+      const command =
+        `export DISPLAY=${target.runtime === 'docker-sbx' ? ':99' : ':99'}; mkdir -p ${profile}; ` +
+        `pgrep -f "${chromeProfilePattern(ctx.botId, profileRoot)}" >/dev/null || rm -f ${profile}/Singleton*; ` +
+        `BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"; ` +
+        `[ -n "$BROWSER" ] || { echo "No supported browser is installed in this Bot computer."; exit 127; }; ` +
+        `setsid nohup "$BROWSER" --no-sandbox --no-first-run --no-default-browser-check --disable-dev-shm-usage --password-store=basic ` +
+        `--user-data-dir=${profile} --start-maximized '${url}' >/tmp/chrome-${ctx.botId}.log 2>&1 < /dev/null & sleep 4; echo ok`;
+      const result = await runBotComputerCommand(ctx.userId, ctx.botId, command, 40);
+      if (!result.success || result.exit_code !== 0) throw new Error(result.output || 'Could not open the Bot browser.');
       return shot(ctx, `Opened ${a.url}.`);
     },
   },
   {
     name: 'save_file',
-    description: "Save a deliverable (report, notes, CSV, code, markdown) to your Library so the user can open and download it. Saved under /root/teammates/files/<your id>/ on your computer.",
+    description: "Save a deliverable (report, notes, CSV, code, markdown) to your own Bot computer Library so the user can open and download it. The local Docker workspace or legacy Orgo files area is private to this Bot.",
     parameters: obj({ filename: { type: 'string', description: 'e.g. briefing-2026-11-09.md' }, content: { type: 'string' } }, ['filename', 'content']),
     activity: 'drafting_file',
     label: 'Saving notes',
     impl: async (a, ctx) => {
       const name = String(a.filename).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file.txt';
-      const dir = `${BOX_ROOT}/files/${ctx.botId}`;
+      const target = await screenFor(ctx.userId, ctx.botId);
+      const dir = target.runtime === 'docker-sbx' ? '.free-grok-bot/files' : `${BOX_ROOT}/files/${ctx.botId}`;
       const b64 = Buffer.from(String(a.content), 'utf8').toString('base64');
       // Chunk the base64 so very large files don't exceed a single command's size.
-      await onScreen(ctx, async (c, s) => {
-        await orgo.bash(c, s, `mkdir -p ${dir} && : > ${dir}/${name}.b64`, 30);
-        for (let i = 0; i < b64.length; i += 60000) await orgo.bash(c, s, `printf '%s' '${b64.slice(i, i + 60000)}' >> ${dir}/${name}.b64`, 30);
-        return orgo.bash(c, s, `base64 -d ${dir}/${name}.b64 > ${dir}/${name} && rm ${dir}/${name}.b64 && wc -c ${dir}/${name}`, 30);
-      });
+      await runBotComputerCommand(ctx.userId, ctx.botId, `mkdir -p ${dir} && : > ${dir}/${name}.b64`, 30);
+      for (let i = 0; i < b64.length; i += 60000) {
+        await runBotComputerCommand(ctx.userId, ctx.botId, `printf '%s' '${b64.slice(i, i + 60000)}' >> ${dir}/${name}.b64`, 30);
+      }
+      const saved = await runBotComputerCommand(ctx.userId, ctx.botId, `base64 -d ${dir}/${name}.b64 > ${dir}/${name} && rm ${dir}/${name}.b64 && wc -c ${dir}/${name}`, 30);
+      if (!saved.success || saved.exit_code !== 0) throw new Error(saved.output || 'Could not save the file to the Bot computer.');
       return { output: JSON.stringify({ ok: true, path: `${dir}/${name}` }), summary: `Saved ${name}` };
     },
   },
@@ -187,9 +181,7 @@ export const TOOLS: ToolDef[] = [
     label: 'Running commands',
     impl: async (a, ctx) => {
       const timeout = Math.min(Math.max(a.timeout_seconds ?? 120, 1), 290);
-      const r = env.botShellRuntime === 'docker-sbx'
-        ? await runInBotSandbox(ctx.botId, String(a.command), timeout)
-        : await onScreen(ctx, (c, s) => orgo.bash(c, s, String(a.command), timeout));
+      const r = await runBotComputerCommand(ctx.userId, ctx.botId, String(a.command), timeout);
       const out = (r.output ?? '').slice(-20000);
       return { output: JSON.stringify({ exit_code: r.exit_code, output: out }), summary: `exit ${r.exit_code}` };
     },

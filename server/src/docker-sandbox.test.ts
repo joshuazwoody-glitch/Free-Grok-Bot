@@ -84,7 +84,7 @@ test('reports a sign-in instruction when Docker Sandboxes authentication is miss
 });
 
 
-test('restarts a stopped Bot sandbox before the next command', async () => {
+test('wakes a stopped Bot sandbox through exec without unsupported start command', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fgb-sbx-restart-'));
   const calls: string[][] = [];
   let created = false;
@@ -101,7 +101,7 @@ test('restarts a stopped Bot sandbox before the next command', async () => {
   await runtime.stop('bot_restart');
   assert.equal((await runtime.run('bot_restart', 'echo second')).exit_code, 0);
   assert.equal(calls.filter((args) => args.includes('create')).length, 2);
-  assert.equal(calls.filter((args) => args[0] === '--no-input' && args[1] === 'start').length, 1);
+  assert.equal(calls.some((args) => args[0] === '--no-input' && args[1] === 'start'), false);
   assert.equal(calls.filter((args) => args.includes('exec')).length, 2);
   await fs.rm(root, { recursive: true, force: true });
 });

@@ -104,7 +104,9 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
         } catch (error: any) {
           // A previous server process may already have created this deterministic Bot sandbox.
           if (!/already exists|already created|name.*in use/i.test(String(error?.message ?? error))) throw error;
-          await startExisting(name);
+          // sbx has no "start" subcommand in the installed CLI. "sbx exec"
+          // automatically starts a stopped sandbox, so mark it known and let
+          // the first command wake it without invoking an unsupported verb.
           ready.add(name);
         }
       })();
@@ -115,14 +117,6 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
     return { name, workspace };
   }
 
-  async function startExisting(name: string): Promise<void> {
-    try {
-      await runner(env.sbxCliPath, ['--no-input', 'start', name], { timeout: 120_000, maxBuffer: 256 * 1024, windowsHide: true });
-    } catch (error: any) {
-      // Starting an already-running sandbox is harmless; other failures must be surfaced.
-      if (!/already running|is running|not stopped/i.test(String(error?.message ?? error))) throw error;
-    }
-  }
 
   async function stop(botId: string): Promise<void> {
     const name = dockerSandboxName(botId);
@@ -141,8 +135,8 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
     async ensureBotSandbox(botId: string): Promise<{ name: string; workspace: string }> {
       try {
         const result = await ensure(botId);
-        // Ensure a sandbox stopped by Windows sleep/reboot is awake before desktop services are started.
-        await startExisting(result.name);
+        // "sbx exec" starts stopped sandboxes automatically; avoid the unsupported
+        // "sbx start" verb (not present in the installed Docker Sandboxes CLI).
         ready.add(result.name);
         return result;
       } catch (error: any) {
@@ -204,7 +198,7 @@ export function createDockerSandboxRuntime(runner: Runner = defaultRunner, works
         // Recover once rather than leaving this Bot permanently broken until reinstall.
         if (/not running|stopped sandbox|sandbox.*stopped/i.test(String(error?.message ?? error))) {
           try {
-            await startExisting(name);
+            // Retry exec directly: the CLI automatically starts stopped sandboxes.
             ready.add(name);
             const result = await runner(env.sbxCliPath, args, {
               timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,

@@ -96,6 +96,9 @@ export function responsesInputToChat(input: any[]): any[] {
     }
 
     if (item?.type === 'message' && item.role === 'assistant') {
+      if (Array.isArray(item.content) && item.content.some((part: any) => part?.type === 'output_image')) {
+        throw new UnsupportedChatAdapterContentError('assistant_output_image');
+      }
       const converted = convertContent(item.content);
       const content = Array.isArray(converted.content)
         ? converted.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('')

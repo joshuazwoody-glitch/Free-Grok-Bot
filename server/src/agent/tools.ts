@@ -223,12 +223,6 @@ export const TOOLS: ToolDef[] = [
     label: 'Saving a reusable skill',
     impl: async (a, ctx) => {
       const skill = saveBotSkill(ctx.botId, { name: a.name, description: a.description, body: a.body });
-      appendRow(ctx.botId, 'event', {
-        type: 'event',
-        event: 'skill-saved',
-        text: `${skill.created ? 'Created' : 'Updated'} reusable skill: ${skill.name}`,
-        ref: skill.id,
-      });
       return { output: JSON.stringify({ ok: true, ...skill }), summary: `${skill.created ? 'Created' : 'Updated'} skill: ${skill.name}` };
     },
   },

@@ -47,7 +47,8 @@ test('same skill name on another Bot creates an independent skill', () => {
 test('rejects empty, oversized, and invalid skill inputs', () => {
   assert.throws(() => saveBotSkill('bot-one', { name: '', body: 'steps' }), /name/);
   assert.throws(() => saveBotSkill('bot-one', { name: 'Empty', body: '  ' }), /reusable steps/);
-  assert.throws(() => saveBotSkill('bot-one', { name: 'Large', body: 'x'.repeat(8001) }), /8,000/);\n  assert.throws(() => saveBotSkill('bot-one', { name: 'Long description', description: 'x'.repeat(241), body: 'steps' }), /240 characters/);
+  assert.throws(() => saveBotSkill('bot-one', { name: 'Large', body: 'x'.repeat(8001) }), /8,000/);
+  assert.throws(() => saveBotSkill('bot-one', { name: 'Long description', description: 'x'.repeat(241), body: 'steps' }), /240 characters/);
   assert.throws(() => saveBotSkill('../other', { name: 'Escape', body: 'steps' }), /Invalid Bot ID/);
 });
 

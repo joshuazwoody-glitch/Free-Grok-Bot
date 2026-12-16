@@ -9,6 +9,7 @@ import { localDesktopWebSocketUrl } from './local-desktop.js';
 import { screenFor } from './computer.js';
 import { viewerClosed, viewerOpened } from './idle.js';
 import { isAllowedVncOrigin } from './vnc-origin.js';
+import { ByteQueue, WatchFilter } from './vnc-buffer.js';
 
 /**
  * VNC relay: browser <-> our server <-> Orgo websockify.
@@ -17,30 +18,6 @@ import { isAllowedVncOrigin } from './vnc-origin.js';
  * an unauthenticated RFB session. In "watch" mode, client input messages
  * (KeyEvent, PointerEvent, ClientCutText) are dropped server-side.
  */
-
-class ByteQueue {
-  private buf = Buffer.alloc(0);
-  private waiters: { n: number; resolve: (b: Buffer) => void; reject: (e: Error) => void }[] = [];
-  private closed: Error | null = null;
-  push(b: Buffer) { this.buf = Buffer.concat([this.buf, b]); this.drain(); }
-  close(e: Error) { this.closed = e; for (const w of this.waiters) w.reject(e); this.waiters = []; }
-  read(n: number): Promise<Buffer> {
-    return new Promise((resolve, reject) => {
-      if (this.closed) return reject(this.closed);
-      this.waiters.push({ n, resolve, reject });
-      this.drain();
-    });
-  }
-  takeAll(): Buffer { const b = this.buf; this.buf = Buffer.alloc(0); return b; }
-  private drain() {
-    while (this.waiters.length && this.buf.length >= this.waiters[0].n) {
-      const w = this.waiters.shift()!;
-      const out = this.buf.subarray(0, w.n);
-      this.buf = this.buf.subarray(w.n);
-      w.resolve(Buffer.from(out));
-    }
-  }
-}
 
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
 
@@ -83,44 +60,6 @@ async function browserHandshake(q: ByteQueue, send: (b: Buffer) => void, serverI
   send(serverInit);
 }
 
-/** Filters a client->server RFB stream, dropping input events. Returns bytes to forward. */
-class WatchFilter {
-  private pending = Buffer.alloc(0);
-  feed(chunk: Buffer): Buffer {
-    this.pending = Buffer.concat([this.pending, chunk]);
-    const out: Buffer[] = [];
-    for (;;) {
-      const b = this.pending;
-      if (!b.length) break;
-      const len = msgLength(b);
-      if (len === -1) { this.pending = Buffer.alloc(0); break; } // unknown: fail closed
-      if (len === 0 || b.length < len) break; // need more bytes
-      const msg = b.subarray(0, len);
-      const t = b[0];
-      if (t !== 4 && t !== 5 && t !== 6) out.push(Buffer.from(msg));
-      this.pending = b.subarray(len);
-    }
-    return Buffer.concat(out);
-  }
-}
-
-/** Length of the client message at the head of `b`, 0 if more bytes are needed to know, -1 if unknown. */
-function msgLength(b: Buffer): number {
-  const t = b[0];
-  switch (t) {
-    case 0: return 20; // SetPixelFormat
-    case 2: return b.length < 4 ? 0 : 4 + 4 * b.readUInt16BE(2); // SetEncodings
-    case 3: return 10; // FramebufferUpdateRequest
-    case 4: return 8; // KeyEvent
-    case 5: return 6; // PointerEvent
-    case 6: return b.length < 8 ? 0 : 8 + Math.abs(b.readInt32BE(4)); // ClientCutText (+extended)
-    case 150: return 10; // EnableContinuousUpdates
-    case 248: return b.length < 9 ? 0 : 9 + b[8]; // ClientFence
-    case 251: return b.length < 8 ? 0 : 8 + 16 * b[6]; // SetDesktopSize
-    default: return -1;
-  }
-}
-
 export function attachVncRelay(server: Server) {
   const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });
 
@@ -160,8 +99,12 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
   };
 
   client.on('message', (data: Buffer) => {
-    if (!piping) return fromClient.push(Buffer.from(data));
+    if (!piping) {
+      if (!fromClient.push(Buffer.from(data))) closeAll(1009, 'VNC handshake buffer limit exceeded');
+      return;
+    }
     const fwd = mode === 'watch' ? filter.feed(Buffer.from(data)) : Buffer.from(data);
+    if (filter.failed) { closeAll(1009, 'VNC client message buffer limit exceeded'); return; }
     if (fwd.length && upstream?.readyState === WebSocket.OPEN) upstream.send(fwd);
   });
   client.on('close', () => { viewerClosed(userId, botId); fromClient.close(new Error('client closed')); try { upstream?.close(); } catch { /* */ } });
@@ -182,7 +125,10 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
     }
     upstream = new WebSocket(upUrl, ['binary']);
     upstream.on('message', (data: Buffer) => {
-      if (!piping) return fromUp.push(Buffer.from(data));
+      if (!piping) {
+        if (!fromUp.push(Buffer.from(data))) closeAll(1009, 'VNC handshake buffer limit exceeded');
+        return;
+      }
       if (client.readyState === WebSocket.OPEN) client.send(data);
     });
     upstream.on('close', (code, reason) => { fromUp.close(new Error(`upstream closed ${code}`)); closeAll(1000, `upstream ${code} ${reason}`); });
@@ -198,6 +144,7 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
     const leftoverClient = fromClient.takeAll();
     if (leftoverClient.length) {
       const fwd = mode === 'watch' ? filter.feed(leftoverClient) : leftoverClient;
+      if (filter.failed) throw new Error('VNC client message buffer limit exceeded');
       if (fwd.length) upstream.send(fwd);
     }
   } catch (e: any) {

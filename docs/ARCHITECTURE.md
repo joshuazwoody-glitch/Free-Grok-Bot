@@ -8,8 +8,8 @@ Free-Grok-Bot is a web app (`web/`) plus a Node server (`server/`) that runs eve
 |---|---|---|
 | API + realtime | `server/src/routes*.ts`, `lib/hub.ts` | JSON over HTTP, plus one Server-Sent Events stream per user (`GET /api/events`) carrying row updates, live state, roster changes and computer state |
 | Agent loop | `server/src/agent/loop.ts` | Per-Bot serial queue. Each turn builds the system prompt and history, selects a configured provider with fallback keys, streams model output with function tools, runs tool calls, and repeats until the model answers. Native xAI web/X search tools are available only on the xAI path. |
-| Tools | `server/src/agent/tools.ts` | Computer use (`computer_*`, `open_browser`, `shell`, `save_file`), memory (`remember`/`recall`), routines (cron and app events), tasks, `send_to_bot`, subagents, group chats, `ask_user`, `request_app_connection`, `stay_silent`, plus Composio's meta tools for 1,000+ apps |
-| Memory | `server/src/agent/memory.ts`, `agent/prompt.ts` | Compacts long histories when supported by the selected provider and falls back to a local summary. Consolidates durable facts after a chat goes idle. Keeps a bounded memory section in the prompt |
+| Tools | `server/src/agent/tools.ts` | Computer use (`computer_*`, `open_browser`, `shell`, `save_file`), memory (`remember`/`recall`), approval-gated reusable skill authoring (`save_skill`), routines (cron and app events), tasks, `send_to_bot`, subagents, group chats, `ask_user`, `request_app_connection`, `stay_silent`, plus Composio's meta tools for 1,000+ apps |
+| Memory and skills | `server/src/agent/memory.ts`, `agent/skills.ts`, `agent/skills-context.ts`, `agent/prompt.ts` | Compacts long histories, consolidates durable facts after idle, and keeps bounded memory in the prompt. Bots can create/update reusable skills after successful repeatable workflows; skill content is serialized as untrusted JSON reference data. |
 | Computers | `server/src/computer.ts`, `computer-io.ts`, `local-desktop.ts`, `docker-sandbox.ts` | One persistent local Docker Sandbox microVM and host workspace per Bot. A small XFCE/Xvfb desktop, Chromium, x11vnc and websockify run inside that VM. Screenshots use scrot; mouse/keyboard use xdotool; browser profiles and Library files live in that Bot's workspace. Orgo remains a legacy optional backend. Idle suspension stops only that Bot's sandbox; the next screen action starts it again. |
 | Viewer | `server/src/vnc.ts` | WebSocket relay between the browser (noVNC) and either the local sandbox websockify port (bound to host loopback) or legacy Orgo. The server completes VNC auth upstream; the VNC password never reaches the browser. It then offers the browser an unauthenticated RFB session. In *watch* mode, keyboard, pointer and clipboard messages are dropped on the server |
 | Apps | `server/src/composio.ts`, `triggers.ts` | Catalog (`/api/v3.1/toolkits`), per-user sessions, connect links, tool execution, and triggers (realtime subscription) for event routines. Sign-in uses a Composio-managed Gmail connection and reads the profile email |
@@ -54,7 +54,7 @@ The loop checks policy before executing each tool call:
 
 ## Data
 
-SQLite (`data/teammates.db`, WAL; installs from before the rename keep using `data/grokbot.db`) holds:
+SQLite (`data/teammates.db`, WAL; installs from before the rename keep using `data/grokbot.db`) holds. `server/src/db.ts` defines base tables; `server/src/db-config.ts` adds idempotent columns and feature tables for older installations. The `skills` table's `description` and `updated_at` columns are added there: 
 - users and sessions
 - Bots, rows, model history
 - approvals, policies

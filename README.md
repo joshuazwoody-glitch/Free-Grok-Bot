@@ -404,3 +404,10 @@ Implementation order: (1) define a provider/harness adapter contract around the 
 | Owner | Status | Exclusive task scope | Acceptance criteria |
 | --- | --- | --- | --- |
 | ChatGPT | Implemented on `fix/provider-stream-completion-guard`; CI verification pending | Reject alternate-provider Chat Completions streams that end without a terminal finish reason or stop at the output limit. Keep partial assistant text provisional so the existing attempt cleanup can discard it before safe fallback. Disable nested SDK retries so the outer provider failover loop owns the retry budget. | Added `server/src/agent/provider-stream.ts` and focused tests; wired terminal-state validation into `callChatCompletions`; added `test:provider-stream` and a CI step. Run the focused suite, full typecheck, and build before merge. Tool execution remains after complete model response, so partial tool calls are never executed. |
+
+
+### ChatGPT follow-up assignment — loss-aware provider history adapter
+
+| Owner | Status | Exclusive task scope | Acceptance criteria |
+| --- | --- | --- | --- |
+| ChatGPT | Implemented on `fix/provider-chat-history-preservation-stacked`; CI verification pending; stacked on provider stream completion PR | Extract Responses-to-ChatCompletions history conversion into a tested adapter. Preserve image content returned by computer/browser tools without breaking assistant-tool-call and tool-result ordering. Fail visibly on unsupported multimodal content rather than silently discarding it. | Added `server/src/agent/provider-chat-adapter.ts` and tests for text, user images, multiple tool-output images, ordering, invalid tool IDs, and unsupported content. Wired the adapter into `loop.ts` and added `test:provider-chat-adapter` to CI. Run focused tests, typecheck, and build before merge. |

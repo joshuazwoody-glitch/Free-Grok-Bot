@@ -397,3 +397,10 @@ Do NOT copy its current harness execution policy as-is: its backend documentatio
 SuperBot's documented harnesses (Claude Code, Codex, Pi) require those CLIs to be installed and authenticated; that is not a zero-key local default. Free-Grok-Bot's baseline remains local Ollama with optional hosted providers, subject to local hardware/model availability.
 
 Implementation order: (1) define a provider/harness adapter contract around the existing agent loop; (2) add durable per-Bot memory/delegation/routines where absent; (3) normalize streaming events; (4) add tests for restart recovery and per-Bot isolation. Reuse only compatible MIT-licensed components after reviewing their exact source files and dependencies.
+
+
+### ChatGPT follow-up assignment — provider stream completion safety
+
+| Owner | Status | Exclusive task scope | Acceptance criteria |
+| --- | --- | --- | --- |
+| ChatGPT | Implemented on `fix/provider-stream-completion-guard`; CI verification pending | Reject alternate-provider Chat Completions streams that end without a terminal finish reason or stop at the output limit. Keep partial assistant text provisional so the existing attempt cleanup can discard it before safe fallback. Disable nested SDK retries so the outer provider failover loop owns the retry budget. | Added `server/src/agent/provider-stream.ts` and focused tests; wired terminal-state validation into `callChatCompletions`; added `test:provider-stream` and a CI step. Run the focused suite, full typecheck, and build before merge. Tool execution remains after complete model response, so partial tool calls are never executed. |

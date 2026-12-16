@@ -14,8 +14,9 @@ import { BotQueue } from './bot-queue.js';
 import { getModelFallbackProviders, markModelProviderKeyResult, type ModelProviderConfig } from '../model-providers.js';
 import { setRoutineRunStatus } from '../routines.js';
 import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, sameApprovalActions } from './approval-batch.js';
+import { assertProviderStreamCompleted, isIncompleteProviderStreamError } from './provider-stream.js';
 
-const xai = new OpenAI({ apiKey: env.xaiKey || 'not-configured', baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
+const xai = new OpenAI({ apiKey: env.xaiKey || 'not-configured', baseURL: 'https://api.x.ai/v1', timeout: 360_000, maxRetries: 0 });
 
 export type Trigger =
   | { type: 'user'; text: string }
@@ -461,6 +462,7 @@ async function callModel(ctx: ToolCtx, tools: any[], signal: AbortSignal): Promi
 }
 
 function isRetryableProviderError(error: any): boolean {
+  if (isIncompleteProviderStreamError(error)) return true;
   const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status ?? 0);
   if ([408, 409, 425, 429, 500, 502, 503, 504].includes(status)) return true;
   if ([400, 404, 422].includes(status)) {
@@ -480,7 +482,7 @@ function isRetryableProviderError(error: any): boolean {
 async function callChatCompletions(ctx: ToolCtx, provider: ModelProviderConfig, input: any[], tools: any[], signal: AbortSignal, historyLength: number): Promise<{ output: any[] }> {
   const { botId } = ctx;
   if (!provider.apiKey) throw new Error(`No API key configured for ${provider.provider}`);
-  const client = new OpenAI({ apiKey: provider.apiKey, baseURL: provider.baseURL, timeout: 360_000, maxRetries: 1 });
+  const client = new OpenAI({ apiKey: provider.apiKey, baseURL: provider.baseURL, timeout: 360_000, maxRetries: 0 });
   const messages = responsesInputToChat(input);
   const chatTools = tools.filter((t) => t?.type === 'function' && t.name).map((t) => ({
     type: 'function' as const,
@@ -501,8 +503,11 @@ async function callChatCompletions(ctx: ToolCtx, provider: ModelProviderConfig, 
     lastFlush = Date.now();
   };
   let usage: any;
+  let finishReason: string | null = null;
   for await (const chunk of stream as AsyncIterable<any>) {
-    const delta = chunk.choices?.[0]?.delta;
+    const choice = chunk.choices?.[0];
+    if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
+    const delta = choice?.delta;
     if (typeof delta?.content === 'string') {
       text += delta.content;
       if (msgSeq === null || Date.now() - lastFlush > 120) flush(true);
@@ -518,6 +523,7 @@ async function callChatCompletions(ctx: ToolCtx, provider: ModelProviderConfig, 
     }
     if (chunk.usage) usage = chunk.usage;
   }
+  assertProviderStreamCompleted(finishReason);
   if (msgSeq !== null) flush(false);
   const output: any[] = [];
   if (text) output.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });

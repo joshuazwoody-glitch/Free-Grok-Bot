@@ -72,3 +72,25 @@ test('validates tool call identity and preserves plain-string tool outputs', () 
     { role: 'tool', tool_call_id: 'call_1', content: 'done' },
   ]);
 });
+
+test('preserves the original order of interleaved user text and images', () => {
+  const messages = responsesInputToChat([{
+    role: 'user',
+    content: [
+      { type: 'input_text', text: 'Before' },
+      { type: 'input_image', image_url: 'data:image/png;base64,mid' },
+      { type: 'input_text', text: 'After' },
+    ],
+  }]);
+  assert.deepEqual(messages[0].content.map((part: any) => part.type === 'text' ? part.text : part.image_url.url), [
+    'Before', 'data:image/png;base64,mid', 'After',
+  ]);
+});
+
+test('rejects assistant-generated images instead of misrepresenting them as user input', () => {
+  assert.throws(() => responsesInputToChat([{
+    type: 'message',
+    role: 'assistant',
+    content: [{ type: 'output_image', image_url: 'data:image/png;base64,generated' }],
+  }]), /assistant_output_image/);
+});

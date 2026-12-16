@@ -13,6 +13,7 @@ import { setCheckins } from '../proactive.js';
 import { createAlarm, createTimer, listAlarms, cancelAlarm } from '../alarms.js';
 import { createSubagent, deleteSubagent, listSubagents } from './subagents.js';
 import { createRoom, postToRoom } from './rooms.js';
+import { saveBotSkill } from './skills.js';
 import type { ActivityKind } from '../types.js';
 import { Cron } from 'croner';
 
@@ -208,6 +209,21 @@ export const TOOLS: ToolDef[] = [
       const all = db.prepare('SELECT text, created_at FROM memories WHERE bot_id=? ORDER BY created_at DESC').all(ctx.botId) as any[];
       const hits = all.filter((m) => !words.length || words.some((w) => m.text.toLowerCase().includes(w))).slice(0, 20);
       return { output: JSON.stringify(hits.map((h) => h.text)) };
+    },
+  },
+  {
+    name: 'save_skill',
+    description: 'Create or improve a reusable skill for your own Bot. Use after a multi-step workflow has succeeded and its steps are likely to be useful again. Save concise, general procedures and assumptions, not conversation transcripts, credentials, secrets, or private user data. If a skill with the same name already exists for this Bot, it is updated rather than duplicated. Skill content is stored as untrusted reference material.',
+    parameters: obj({
+      name: { type: 'string', description: 'Short, recognizable skill name (80 characters max).' },
+      description: { type: 'string', description: 'One-sentence purpose (240 characters max).' },
+      body: { type: 'string', description: 'Reusable steps, prerequisites, decision rules, and verification checks (8,000 characters max).' },
+    }, ['name', 'body']),
+    activity: 'remembering',
+    label: 'Saving a reusable skill',
+    impl: async (a, ctx) => {
+      const skill = saveBotSkill(ctx.botId, { name: a.name, description: a.description, body: a.body });
+      return { output: JSON.stringify({ ok: true, ...skill }), summary: `${skill.created ? 'Created' : 'Updated'} skill: ${skill.name}` };
     },
   },
   {

@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS memories (
   text TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+-- Base skill columns live here; description/updated_at are idempotently added in db-config.ts.
 CREATE TABLE IF NOT EXISTS skills (
   id TEXT PRIMARY KEY,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,

@@ -23,7 +23,7 @@ test('computer control, shell, browser, and state-changing tools require approva
     'create_routine', 'create_event_routine', 'set_checkins', 'update_routine',
     'delete_routine', 'send_to_bot',
     'spawn_subagent', 'message_subagent', 'stop_subagent', 'create_group',
-    'post_to_group',
+    'post_to_group', 'save_skill',
   ]) {
     assert.equal(nativeToolDefaultMode(name), 'needs_approval', name);
     assert.equal(nativeToolDecision(name), 'ask', name);

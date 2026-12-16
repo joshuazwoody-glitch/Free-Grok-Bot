@@ -14,6 +14,7 @@ import { BotQueue } from './bot-queue.js';
 import { getModelFallbackProviders, markModelProviderKeyResult, type ModelProviderConfig } from '../model-providers.js';
 import { setRoutineRunStatus } from '../routines.js';
 import { approvalArgsHash, approvalBatchSlugs, formatApprovalDetail, isApprovalDecision, redactArgumentsForDisplay, sameApprovalActions } from './approval-batch.js';
+import { responsesInputToChat } from './provider-chat-adapter.js';
 
 const xai = new OpenAI({ apiKey: env.xaiKey || 'not-configured', baseURL: 'https://api.x.ai/v1', timeout: 360_000 });
 

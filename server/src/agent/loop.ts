@@ -534,44 +534,6 @@ async function callChatCompletions(ctx: ToolCtx, provider: ModelProviderConfig, 
   return { output };
 }
 
-function responsesInputToChat(input: any[]): any[] {
-  const messages: any[] = [];
-  for (const item of input) {
-    if (item?.role === 'system' || item?.role === 'user') {
-      let content: any = item.content;
-      if (Array.isArray(content)) content = content.map((part: any) => {
-        if (part?.type === 'input_text' || part?.type === 'output_text' || part?.type === 'text') return { type: 'text', text: part.text ?? '' };
-        if (part?.type === 'input_image') {
-          const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url ?? part.url;
-          return url ? { type: 'image_url', image_url: { url } } : null;
-        }
-        return null;
-      }).filter(Boolean);
-      messages.push({ role: item.role, content });
-      continue;
-    }
-    if (item?.type === 'message' && item.role === 'assistant') {
-      const content = Array.isArray(item.content) ? item.content.filter((p: any) => p?.type === 'output_text' || p?.type === 'text').map((p: any) => p.text ?? '').join('') : item.content;
-      if (content) messages.push({ role: 'assistant', content });
-      continue;
-    }
-    if (item?.type === 'function_call') {
-      const prev = messages[messages.length - 1];
-      const toolCall = {
-        id: item.call_id,
-        type: 'function',
-        function: { name: item.name, arguments: item.arguments ?? '{}' },
-        ...(item.extra_content ? { extra_content: item.extra_content } : {}),
-      };
-      if (prev?.role === 'assistant' && prev.content === null && Array.isArray(prev.tool_calls)) prev.tool_calls.push(toolCall);
-      else messages.push({ role: 'assistant', content: null, tool_calls: [toolCall] });
-      continue;
-    }
-    if (item?.type === 'function_call_output') messages.push({ role: 'tool', tool_call_id: item.call_id, content: typeof item.output === 'string' ? item.output : JSON.stringify(item.output ?? '') });
-  }
-  return messages;
-}
-
 // ---------- misc ----------
 
 /** Merge both incremental and cumulative tool-name streaming formats safely. */

@@ -397,3 +397,10 @@ Do NOT copy its current harness execution policy as-is: its backend documentatio
 SuperBot's documented harnesses (Claude Code, Codex, Pi) require those CLIs to be installed and authenticated; that is not a zero-key local default. Free-Grok-Bot's baseline remains local Ollama with optional hosted providers, subject to local hardware/model availability.
 
 Implementation order: (1) define a provider/harness adapter contract around the existing agent loop; (2) add durable per-Bot memory/delegation/routines where absent; (3) normalize streaming events; (4) add tests for restart recovery and per-Bot isolation. Reuse only compatible MIT-licensed components after reviewing their exact source files and dependencies.
+
+
+### ChatGPT follow-up assignment — loss-aware provider history adapter
+
+| Owner | Status | Exclusive task scope | Acceptance criteria |
+| --- | --- | --- | --- |
+| ChatGPT | Implemented on `fix/provider-chat-history-preservation`; CI verification pending | Extract Responses-to-ChatCompletions history conversion into a tested adapter. Preserve image content returned by computer/browser tools without breaking the required assistant-tool-call and tool-result ordering. Fail visibly on unsupported multimodal content rather than silently discarding it. | Added `server/src/agent/provider-chat-adapter.ts` and tests for text, user images, multiple tool-output images, ordering, invalid tool IDs, and unsupported content. Wired the adapter into `loop.ts` and added `test:provider-chat-adapter` to CI. Run focused tests, typecheck, and build before merge. |

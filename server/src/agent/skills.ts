@@ -28,15 +28,18 @@ export function saveBotSkill(botId: string, input: { name: unknown; description?
   if (body.length > 8000) throw new Error('Skill instructions must be 8,000 characters or fewer');
 
   const timestamp = now();
-  const existing = db.prepare('SELECT id, created_at FROM skills WHERE bot_id=? AND lower(name)=lower(?)').get(botId, name) as { id: string; created_at: number } | undefined;
-  if (existing) {
-    db.prepare('UPDATE skills SET name=?, description=?, body=?, updated_at=? WHERE id=? AND bot_id=?')
-      .run(name, description, body, timestamp, existing.id, botId);
-    return { id: existing.id, name, description, createdAt: existing.created_at, updatedAt: timestamp, created: false };
-  }
+  const save = db.transaction(() => {
+    const existing = db.prepare('SELECT id, created_at FROM skills WHERE bot_id=? AND lower(name)=lower(?)').get(botId, name) as { id: string; created_at: number } | undefined;
+    if (existing) {
+      db.prepare('UPDATE skills SET name=?, description=?, body=?, updated_at=? WHERE id=? AND bot_id=?')
+        .run(name, description, body, timestamp, existing.id, botId);
+      return { id: existing.id, name, description, createdAt: existing.created_at, updatedAt: timestamp, created: false };
+    }
 
-  const id = newId('skill');
-  db.prepare('INSERT INTO skills(id,bot_id,name,body,description,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
-    .run(id, botId, name, body, description, timestamp, timestamp);
-  return { id, name, description, createdAt: timestamp, updatedAt: timestamp, created: true };
+    const id = newId('skill');
+    db.prepare('INSERT INTO skills(id,bot_id,name,body,description,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
+      .run(id, botId, name, body, description, timestamp, timestamp);
+    return { id, name, description, createdAt: timestamp, updatedAt: timestamp, created: true };
+  });
+  return save.immediate();
 }

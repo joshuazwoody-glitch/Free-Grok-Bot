@@ -397,3 +397,10 @@ Do NOT copy its current harness execution policy as-is: its backend documentatio
 SuperBot's documented harnesses (Claude Code, Codex, Pi) require those CLIs to be installed and authenticated; that is not a zero-key local default. Free-Grok-Bot's baseline remains local Ollama with optional hosted providers, subject to local hardware/model availability.
 
 Implementation order: (1) define a provider/harness adapter contract around the existing agent loop; (2) add durable per-Bot memory/delegation/routines where absent; (3) normalize streaming events; (4) add tests for restart recovery and per-Bot isolation. Reuse only compatible MIT-licensed components after reviewing their exact source files and dependencies.
+
+
+### ChatGPT follow-up assignment — reusable skill authoring
+
+| Owner | Status | Exclusive task scope | Acceptance criteria |
+| --- | --- | --- | --- |
+| ChatGPT | Implemented on `feat/agent-reusable-skill-authoring`; CI verification pending | Let a Bot create or improve its own reusable skills after successful repeatable workflows. Store skills per Bot, update by case-insensitive name without duplicates, validate bounded inputs, and keep saved content explicitly untrusted in the system prompt. | Added `server/src/agent/skills.ts` with transaction-safe upsert, a `save_skill` first-party tool (default approval required), prompt guidance, and tests for validation and per-Bot separation. Added `test:skills-authoring` to CI. Run focused tests, typecheck, and build before merge. |

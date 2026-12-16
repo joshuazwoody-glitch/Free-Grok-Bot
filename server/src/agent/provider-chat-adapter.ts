@@ -28,7 +28,7 @@ function convertContent(content: any): { content: any; images: any[] } {
     if (part?.type === 'input_text' || part?.type === 'output_text' || part?.type === 'text' || part?.type === 'refusal') {
       parts.push({ type: 'text', text: textPart(part) });
     } else if (part?.type === 'input_image' || part?.type === 'image_url') {
-      images.push(toChatImage(part));
+      const image = toChatImage(part);\n      parts.push(image);\n      images.push(image);
     } else {
       throw new UnsupportedChatAdapterContentError(String(part?.type ?? 'unknown'));
     }

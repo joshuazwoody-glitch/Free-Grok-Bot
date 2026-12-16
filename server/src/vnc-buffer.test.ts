@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ByteQueue, WatchFilter } from './vnc-buffer.js';
+import { ByteQueue, WatchFilter, VNC_FORWARD_BUFFER_LIMIT, exceedsBufferedLimit } from './vnc-buffer.js';
 
 test('ByteQueue assembles fragmented handshake reads in order', async () => {
   const queue = new ByteQueue(32);
@@ -50,4 +50,12 @@ test('WatchFilter fails closed on unknown RFB client message types', () => {
   const filter = new WatchFilter();
   assert.equal(filter.feed(Buffer.from([255])).length, 0);
   assert.equal(filter.failed, true);
+});
+
+test('forwarding guard bounds slow-consumer WebSocket buffers', () => {
+  assert.equal(exceedsBufferedLimit(0, VNC_FORWARD_BUFFER_LIMIT), false);
+  assert.equal(exceedsBufferedLimit(VNC_FORWARD_BUFFER_LIMIT - 1, 1), false);
+  assert.equal(exceedsBufferedLimit(VNC_FORWARD_BUFFER_LIMIT, 1), true);
+  assert.equal(exceedsBufferedLimit(Number.NaN, 1), true);
+  assert.equal(exceedsBufferedLimit(0, -1), true);
 });

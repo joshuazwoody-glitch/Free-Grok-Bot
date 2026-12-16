@@ -1,45 +1,86 @@
 import type { ServerEvent } from '@shared/types';
 import { useStore } from '../store';
 
+type EventSourceLike = Pick<EventSource, 'readyState' | 'onopen' | 'onmessage' | 'onerror' | 'close'>;
+type StoreState = ReturnType<typeof useStore.getState>;
+
+interface EventStreamOptions {
+  createEventSource?: (url: string, init: EventSourceInit) => EventSourceLike;
+  getStore?: () => StoreState;
+  schedule?: typeof setTimeout;
+  cancel?: typeof clearTimeout;
+  closedState?: number;
+}
+
 /**
- * One EventSource for the whole app. EventSource retries on its own, but a server restart
- * can leave it CLOSED, so we also reconnect manually with backoff and resync on reconnect.
+ * One EventSource for the whole app. EventSource retries transient failures itself;
+ * manual backoff is only needed when the browser reports that the source is CLOSED.
  */
-export function startEvents(): () => void {
-  let es: EventSource | null = null;
+export function startEvents(options: EventStreamOptions = {}): () => void {
+  const createEventSource = options.createEventSource ?? ((url, init) => new EventSource(url, init));
+  const getStore = options.getStore ?? (() => useStore.getState());
+  const schedule = options.schedule ?? setTimeout;
+  const cancel = options.cancel ?? clearTimeout;
+  const closedState = options.closedState ?? EventSource.CLOSED;
+
+  let source: EventSourceLike | null = null;
   let stopped = false;
   let retry = 1000;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let everConnected = false;
 
   const resync = () => {
-    const st = useStore.getState();
+    const st = getStore();
     st.loadBots().catch(() => {});
     st.loadComputer().catch(() => {});
-    if (st.selectedBotId) { st.loadRows(st.selectedBotId).catch(() => {}); st.loadRoutines(st.selectedBotId).catch(() => {}); }
+    if (st.selectedBotId) {
+      st.loadRows(st.selectedBotId).catch(() => {});
+      st.loadRoutines(st.selectedBotId).catch(() => {});
+    }
   };
 
   const open = () => {
     if (stopped) return;
-    es = new EventSource('/api/events', { withCredentials: true });
-    es.onopen = () => {
+    const current = createEventSource('/api/events', { withCredentials: true });
+    source = current;
+
+    current.onopen = () => {
+      if (stopped || source !== current) return;
       retry = 1000;
-      useStore.getState().set({ sseConnected: true });
+      getStore().set({ sseConnected: true });
       if (everConnected) resync();
       everConnected = true;
     };
-    es.onmessage = (m) => {
-      try { useStore.getState().handleEvent(JSON.parse(m.data) as ServerEvent); } catch (e) { console.warn('bad event', e); }
+    current.onmessage = (message) => {
+      if (stopped || source !== current) return;
+      try {
+        getStore().handleEvent(JSON.parse(message.data) as ServerEvent);
+      } catch (error) {
+        console.warn('bad event', error);
+      }
     };
-    es.onerror = () => {
-      useStore.getState().set({ sseConnected: false });
-      if (es?.readyState === EventSource.CLOSED) {
-        es = null;
-        timer = setTimeout(open, retry);
+    current.onerror = () => {
+      if (stopped || source !== current) return;
+      getStore().set({ sseConnected: false });
+      if (current.readyState === closedState && timer === undefined) {
+        source = null;
+        timer = schedule(() => {
+          timer = undefined;
+          open();
+        }, retry);
         retry = Math.min(retry * 2, 15_000);
       }
     };
   };
+
   open();
-  return () => { stopped = true; clearTimeout(timer); es?.close(); };
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    if (timer !== undefined) cancel(timer);
+    timer = undefined;
+    const active = source;
+    source = null;
+    active?.close();
+  };
 }

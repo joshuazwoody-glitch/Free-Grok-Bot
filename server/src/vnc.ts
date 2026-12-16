@@ -9,7 +9,7 @@ import { localDesktopWebSocketUrl } from './local-desktop.js';
 import { screenFor } from './computer.js';
 import { viewerClosed, viewerOpened } from './idle.js';
 import { isAllowedVncOrigin } from './vnc-origin.js';
-import { ByteQueue, WatchFilter } from './vnc-buffer.js';
+import { ByteQueue, WatchFilter, exceedsBufferedLimit, VNC_FORWARD_BUFFER_LIMIT } from './vnc-buffer.js';
 
 /**
  * VNC relay: browser <-> our server <-> Orgo websockify.
@@ -61,7 +61,7 @@ async function browserHandshake(q: ByteQueue, send: (b: Buffer) => void, serverI
 }
 
 export function attachVncRelay(server: Server) {
-  const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });
 
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -105,7 +105,13 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
     }
     const fwd = mode === 'watch' ? filter.feed(Buffer.from(data)) : Buffer.from(data);
     if (filter.failed) { closeAll(1009, 'VNC client message buffer limit exceeded'); return; }
-    if (fwd.length && upstream?.readyState === WebSocket.OPEN) upstream.send(fwd);
+    if (fwd.length && upstream?.readyState === WebSocket.OPEN) {
+      if (exceedsBufferedLimit(upstream.bufferedAmount, fwd.length, VNC_FORWARD_BUFFER_LIMIT)) {
+        closeAll(1013, 'VNC relay backpressure limit exceeded');
+        return;
+      }
+      upstream.send(fwd);
+    }
   });
   client.on('close', () => { viewerClosed(userId, botId); fromClient.close(new Error('client closed')); try { upstream?.close(); } catch { /* */ } });
   viewerOpened(userId, botId); // keeps this Bot's isolated computer awake while someone is watching
@@ -123,13 +129,19 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
       password = credentials.password;
       upUrl = `wss://www.orgo.ai/desktops/${target.computerId}/ws/websockify?token=${encodeURIComponent(password)}${target.screenId !== 'default' ? `&screen=${encodeURIComponent(target.screenId)}` : ''}`;
     }
-    upstream = new WebSocket(upUrl, ['binary']);
+    upstream = new WebSocket(upUrl, ['binary'], { maxPayload: 32 * 1024 * 1024 });
     upstream.on('message', (data: Buffer) => {
       if (!piping) {
         if (!fromUp.push(Buffer.from(data))) closeAll(1009, 'VNC handshake buffer limit exceeded');
         return;
       }
-      if (client.readyState === WebSocket.OPEN) client.send(data);
+      if (client.readyState === WebSocket.OPEN) {
+        if (exceedsBufferedLimit(client.bufferedAmount, data.length, VNC_FORWARD_BUFFER_LIMIT)) {
+          closeAll(1013, 'VNC relay backpressure limit exceeded');
+          return;
+        }
+        client.send(data);
+      }
     });
     upstream.on('close', (code, reason) => { fromUp.close(new Error(`upstream closed ${code}`)); closeAll(1000, `upstream ${code} ${reason}`); });
     upstream.on('error', (e) => { fromUp.close(e as Error); closeAll(1011, String(e)); });
@@ -140,12 +152,18 @@ async function relay(client: WebSocket, userId: string, botId: string, mode: 'wa
     // Flush anything that arrived during the handshake, then switch to piping.
     piping = true;
     const leftoverUp = fromUp.takeAll();
-    if (leftoverUp.length) client.send(leftoverUp);
+    if (leftoverUp.length) {
+      if (exceedsBufferedLimit(client.bufferedAmount, leftoverUp.length, VNC_FORWARD_BUFFER_LIMIT)) throw new Error('VNC relay backpressure limit exceeded');
+      client.send(leftoverUp);
+    }
     const leftoverClient = fromClient.takeAll();
     if (leftoverClient.length) {
       const fwd = mode === 'watch' ? filter.feed(leftoverClient) : leftoverClient;
       if (filter.failed) throw new Error('VNC client message buffer limit exceeded');
-      if (fwd.length) upstream.send(fwd);
+      if (fwd.length) {
+        if (exceedsBufferedLimit(upstream.bufferedAmount, fwd.length, VNC_FORWARD_BUFFER_LIMIT)) throw new Error('VNC relay backpressure limit exceeded');
+        upstream.send(fwd);
+      }
     }
   } catch (e: any) {
     console.warn('[vnc] relay failed', e?.message ?? e);

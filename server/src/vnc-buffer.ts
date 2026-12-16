@@ -7,6 +7,12 @@
  */
 export const VNC_HANDSHAKE_BUFFER_LIMIT = 8 * 1024 * 1024;
 export const VNC_CLIENT_MESSAGE_BUFFER_LIMIT = 1024 * 1024;
+export const VNC_FORWARD_BUFFER_LIMIT = 8 * 1024 * 1024;
+
+export function exceedsBufferedLimit(bufferedBytes: number, incomingBytes: number, limit = VNC_FORWARD_BUFFER_LIMIT): boolean {
+  return !Number.isSafeInteger(bufferedBytes) || !Number.isSafeInteger(incomingBytes) ||
+    bufferedBytes < 0 || incomingBytes < 0 || bufferedBytes + incomingBytes > limit;
+}
 
 export class ByteQueue {
   private buf = Buffer.alloc(0);
